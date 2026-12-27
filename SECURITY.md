@@ -29,7 +29,7 @@ unless they prefer otherwise.
   **no network calls**; all model traffic happens in `evoerp ask` (or in the
   MCP client you connect).
 - `evoerp ask` sends the user's request text and the EvoERP semantic model
-  to the OpenAI-compatible endpoint configured in `EVOER_LLM_BASE_URL`.
+  to the OpenAI-compatible endpoint configured in `EVOERP_LLM_BASE_URL`.
   Do not point it at an endpoint you do not trust with that data.
 - The `"$last"` placeholder and `run_plan` execute only the operations in
   `list_operations`; there is no shell, file-system or network capability

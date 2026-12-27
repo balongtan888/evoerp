@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "evoerp": {
+      "command": "evoerp",
+      "args": ["mcp"]
+    }
+  }
+}

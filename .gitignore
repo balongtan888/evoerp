@@ -1,0 +1,13 @@
+/target/
+**/*.rs.bk
+.DS_Store
+*.log
+.idea/
+.vscode/
+# local test outputs
+/out/
+/tmp/
+# local EvoERP databases and atomic-write temp files
+/evoerp.json
+*.evoerp.json
+*.json.tmp

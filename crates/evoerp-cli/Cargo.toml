@@ -1,0 +1,20 @@
+[package]
+name = "evoerp-cli"
+description = "evoerp binary: CLI subcommands + MCP stdio server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "evoerp"
+path = "src/main.rs"
+
+[dependencies]
+evoerp-core = { path = "../evoerp-core" }
+evoerp-agent = { path = "../evoerp-agent" }
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+anyhow.workspace = true

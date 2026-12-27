@@ -1,0 +1,55 @@
+{
+  "title": "Demo: first sale from stock",
+  "actions": [
+    {
+      "op": "create_customer",
+      "args": {
+        "name": "Acme Trading",
+        "contact": "Jane",
+        "credit_limit": 50000
+      }
+    },
+    {
+      "op": "create_item",
+      "args": {
+        "sku": "DEMO-001",
+        "name": "CNC bracket",
+        "uom": "pcs",
+        "unit_price": 120.0,
+        "reorder_point": 10
+      }
+    },
+    {
+      "op": "stock_in",
+      "args": {
+        "sku": "DEMO-001",
+        "qty": 100,
+        "reference": "PO-DEMO"
+      }
+    },
+    {
+      "op": "create_sales_order",
+      "args": {
+        "customer": "Acme Trading",
+        "lines": [
+          {
+            "sku": "DEMO-001",
+            "qty": 5
+          }
+        ]
+      }
+    },
+    {
+      "op": "confirm_sales_order",
+      "args": {
+        "order_id": "$last"
+      }
+    },
+    {
+      "op": "fulfill_sales_order",
+      "args": {
+        "order_id": "$last"
+      }
+    }
+  ]
+}

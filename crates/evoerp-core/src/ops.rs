@@ -2,7 +2,7 @@
 //! `Database` value in memory; persistence is the caller's job (`Store::save`).
 
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::error::{EvoError, Result};
 use crate::model::*;
@@ -312,11 +312,29 @@ pub fn stock_out(
 }
 
 /// Derived stock levels: one row per item x warehouse.
+///
+/// Aggregates moves once in O(moves), then emits item x warehouse rows in
+/// O(items * warehouses). The old implementation rescanned every move for
+/// every pair, which became quadratic on large inventories.
 pub fn stock_levels(db: &Database) -> Vec<StockLevel> {
-    let mut out = Vec::new();
+    let mut totals: HashMap<(String, String), f64> = HashMap::with_capacity(db.stock_moves.len());
+    for m in &db.stock_moves {
+        let delta = match m.direction {
+            MoveDirection::In => m.qty,
+            MoveDirection::Out => -m.qty,
+        };
+        *totals
+            .entry((m.sku.to_lowercase(), m.warehouse_id.to_lowercase()))
+            .or_insert(0.0) += delta;
+    }
+    let mut out = Vec::with_capacity(db.items.len().saturating_mul(db.warehouses.len()));
     for item in &db.items {
+        let sku_key = item.sku.to_lowercase();
         for wh in &db.warehouses {
-            let on_hand = stock_on_hand(db, &item.sku, Some(&wh.id));
+            let on_hand = totals
+                .get(&(sku_key.clone(), wh.id.to_lowercase()))
+                .copied()
+                .unwrap_or(0.0);
             out.push(StockLevel {
                 sku: item.sku.clone(),
                 name: item.name.clone(),
@@ -575,6 +593,12 @@ pub fn business_summary(db: &Database) -> serde_json::Value {
 pub fn business_report(db: &Database) -> serde_json::Value {
     let (mut draft, mut confirmed, mut fulfilled, mut cancelled) = (0usize, 0, 0, 0);
     let (mut fulfilled_revenue, mut open_order_value) = (0.0f64, 0.0f64);
+    let customer_names: HashMap<&str, &str> = db
+        .customers
+        .iter()
+        .map(|c| (c.id.as_str(), c.name.as_str()))
+        .collect();
+    let items_by_sku: HashMap<&str, &Item> = db.items.iter().map(|i| (i.sku.as_str(), i)).collect();
 
     // (name, orders, fulfilled_revenue, open_order_value)
     let mut by_customer: BTreeMap<String, (String, usize, f64, f64)> = BTreeMap::new();
@@ -603,11 +627,9 @@ pub fn business_report(db: &Database) -> serde_json::Value {
             OrderStatus::Cancelled => cancelled += 1,
         }
         if o.status != OrderStatus::Cancelled {
-            let name = db
-                .customers
-                .iter()
-                .find(|c| c.id == o.customer_id)
-                .map(|c| c.name.clone())
+            let name = customer_names
+                .get(o.customer_id.as_str())
+                .map(|s| s.to_string())
                 .unwrap_or_else(|| o.customer_id.clone());
             let e = by_customer
                 .entry(o.customer_id.clone())
@@ -646,10 +668,13 @@ pub fn business_report(db: &Database) -> serde_json::Value {
     let mut items: Vec<serde_json::Value> = by_item
         .into_iter()
         .map(|(sku, (qty, revenue))| {
-            let item = db.items.iter().find(|i| i.sku == sku);
+            let name = items_by_sku
+                .get(sku.as_str())
+                .map(|i| i.name.as_str())
+                .unwrap_or("");
             json!({
                 "sku": sku,
-                "name": item.map(|i| i.name.clone()).unwrap_or_default(),
+                "name": name,
                 "qty_sold": round2(qty),
                 "revenue": round2(revenue)
             })
@@ -667,7 +692,7 @@ pub fn business_report(db: &Database) -> serde_json::Value {
     let mut low_stock = Vec::new();
     for l in &levels {
         total_on_hand += l.on_hand;
-        if let Some(item) = db.items.iter().find(|i| i.sku == l.sku) {
+        if let Some(item) = items_by_sku.get(l.sku.as_str()) {
             inventory_value += l.on_hand * item.unit_price;
         }
         if l.below_reorder_point {

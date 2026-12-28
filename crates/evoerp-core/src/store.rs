@@ -1,4 +1,5 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::error::{EvoError, Result};
@@ -49,8 +50,21 @@ impl Store {
         }
         let tmp = tmp_path(&self.path);
         let text = serde_json::to_string_pretty(&self.db)?;
-        fs::write(&tmp, format!("{text}\n"))?;
-        fs::rename(&tmp, &self.path)?;
+        {
+            let mut fh = File::create(&tmp)?;
+            fh.write_all(text.as_bytes())?;
+            fh.write_all(b"\n")?;
+            fh.sync_all()?;
+        }
+        if fs::rename(&tmp, &self.path).is_err() {
+            // Windows does not replace an existing destination with rename.
+            if self.path.exists() {
+                fs::remove_file(&self.path)?;
+                fs::rename(&tmp, &self.path)?;
+            } else {
+                return Err(std::io::Error::last_os_error().into());
+            }
+        }
         Ok(())
     }
 }
@@ -60,6 +74,6 @@ fn tmp_path(path: &Path) -> PathBuf {
         .file_name()
         .map(|s| s.to_os_string())
         .unwrap_or_default();
-    name.push(".tmp");
+    name.push(format!(".{}.tmp", std::process::id()));
     path.with_file_name(name)
 }

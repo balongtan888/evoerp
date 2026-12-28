@@ -3,6 +3,13 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.3.0] - 2026-12-28
+
+### Changed
+- `stock_levels` 先一次性归集库存流水再生成 item x warehouse 行，复杂度从 O(items × warehouses × moves) 降为 O(moves + items × warehouses)。
+- `business_report` 预建客户与物料索引，去掉报表循环里的线性查找。
+- `Store::save` 使用带 PID 的临时文件并 `fsync`，重命名失败时兼容 Windows 覆盖语义。
+
 ## [0.2.0] — 2026-12-28
 
 ### Added

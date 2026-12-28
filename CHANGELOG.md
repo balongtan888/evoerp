@@ -3,7 +3,13 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
-## [Unreleased] — 2026-12-28
+## [0.2.0] — 2026-12-28
+
+### Added
+
+- `evoerp report [--json]` business report: orders by status, fulfilled revenue, open order value, average fulfilled order, sales by customer and item, inventory valuation and low-stock list (`evoerp_core::ops::business_report`).
+- MCP tool `get_report` (20 tools total) and unit tests for the aggregated report.
+- Unified engineering files: issue templates, PR template, Dependabot config, README badges and `repository` metadata.
 
 ### Changed
 

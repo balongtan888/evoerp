@@ -1,13 +1,17 @@
 # EvoERP：AI 原生开源 ERP（纯 Rust）
 
+[![CI](https://github.com/balongtan888/evoerp/actions/workflows/ci.yml/badge.svg)](https://github.com/balongtan888/evoerp/actions/workflows/ci.yml)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](https://www.rust-lang.org/)
+
 > EvoERP —— 纯 Rust 写的 AI 原生开源 ERP 底座：业务语义层 + AI 统一控制层。一个二进制 `evoerp` 同时提供 **命令行 CLI** 和 **MCP stdio 服务**，让 ChatGPT / Cursor / 豆包等 AI 助手看懂客户、物料、库存、销售订单，并通过受控操作安全地读写业务数据。
 
-`evoerp` 是 EvoERP 的 v0.1 实现：不做“又一个 ERP 大而全”，只做 [docs/principles.md](docs/principles.md) 里说的那部分——**AI ERP 统一控制层 + ERP 业务语义层 + AI 业务编排层**，业务底座落在最小可运行闭环：客户 / 供应商 / 物料 / 仓库 / 库存流水 / 销售订单。
+`evoerp` 是 EvoERP 的当前实现（v0.2）：不做“又一个 ERP 大而全”，只做 [docs/principles.md](docs/principles.md) 里说的那部分——**AI ERP 统一控制层 + ERP 业务语义层 + AI 业务编排层**，业务底座落在最小可运行闭环：客户 / 供应商 / 物料 / 仓库 / 库存流水 / 销售订单。
 
 ## 它解决什么问题
 
 - **给 AI 一张业务地图（业务语义层）**：7 个实体（客户、供应商、物料、仓库、库存、库存流水、销售订单）都有机器可读的字段、类型、关系定义；`list_entities` / `describe_entity` 随问随答，AI 不用猜表名和字段。
-- **受控的业务操作面（统一控制层）**：10 个标准操作（建客户、建供应商、建物料、建仓库、入库、出库、开销售单、确认、发货、取消）带 JSON Schema；MCP 里每个操作一个工具，另有 8 个只读查询工具和 `run_plan`，共 19 个工具。
+- **受控的业务操作面（统一控制层）**：10 个标准操作（建客户、建供应商、建物料、建仓库、入库、出库、开销售单、确认、发货、取消）带 JSON Schema；MCP 里每个操作一个工具，另有 9 个只读查询工具（含聚合经营报表 `get_report`）和 `run_plan`，共 20 个工具。
 - **可执行计划 Plan（业务编排层）**：把一句话变成 `{"actions":[...]}`；`run_plan` / `evoerp plan` 一次性校验、逐步执行，**任一步失败整单回滚**；`--dry-run` 可预演；`"$last"` 占位符自动取上一步返回的 id（开单 → 确认 → 发货不用手写 SO-0001）。
 - **OpenAI 兼容模型接入**：`evoerp ask "..."` 用任意 OpenAI 兼容 `/chat/completions` 端点（OpenAI、LiteLLM、vLLM、Ollama……）把自然语言变成 Plan。
 - **真业务规则**：订单状态机 draft → confirmed → fulfilled / cancelled；确认时查客户信用额度；发货时查库存、原子扣减并写库存流水；库存 = 流水汇总（append-only 台账）。
@@ -86,7 +90,7 @@ evoerp ask "给深圳星河科技开一张 5 个 SKU-CNC-01 的销售订单，�
 }
 ```
 
-工具共 19 个：`evoerp_status`、`list_entities`、`describe_entity`、`list_operations`、`list_customers`、`list_items`、`list_stock`、`list_orders`、10 个写操作（与 `list_operations` 同名同 Schema）、`run_plan`。详见 [docs/mcp.md](docs/mcp.md)。
+工具共 20 个：`evoerp_status`、`get_report`、`list_entities`、`describe_entity`、`list_operations`、`list_customers`、`list_items`、`list_stock`、`list_orders`、10 个写操作（与 `list_operations` 同名同 Schema）、`run_plan`。详见 [docs/mcp.md](docs/mcp.md)。
 
 ## 项目结构
 
@@ -110,7 +114,7 @@ scripts/          mcp_smoke.sh —— MCP 端到端冒烟测试（CI 用）
 
 v0.1 已实现：业务语义模型、JSON 单文件存储、客户/供应商/物料/仓库/库存/销售订单、10 个操作、Plan（原子执行 + dry-run + `$last`）、MCP 19 工具、`evoerp ask`。
 
-v0.2 计划：采购订单与收货、发票与应收/应付、多仓库调拨、SQLite 存储后端、ERPNext/Frappe 适配层、更多业务校验。详见 [docs/roadmap.md](docs/roadmap.md)；组件选型见 [docs/selection.md](docs/selection.md)。
+v0.2 迭代中（当前）：新增 `evoerp report` 经营汇总（按客户/物料销售、已履约收入、未结订单金额、库存估值与低库存清单）与 MCP 工具 `get_report`（共 20 个工具）。采购订单与收货、发票与应收/应付、多仓库调拨、SQLite 存储后端、ERPNext/Frappe 适配层、CSV 导入导出等仍在路线图中。详见 [docs/roadmap.md](docs/roadmap.md)；组件选型见 [docs/selection.md](docs/selection.md)。
 
 ## 许可
 

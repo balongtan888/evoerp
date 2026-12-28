@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
 authors.workspace = true
+repository.workspace = true
 
 [dependencies]
 evoerp-core = { path = "../evoerp-core" }

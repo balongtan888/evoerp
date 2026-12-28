@@ -40,9 +40,9 @@ assert init["serverInfo"]["name"] == "evoerp", init
 assert "tools" in init["capabilities"], init
 
 tools = lines[1]["result"]["tools"]
-assert len(tools) == 19, f"expected 19 tools, got {len(tools)}"
+assert len(tools) == 20, f"expected 20 tools, got {len(tools)}"
 names = {t["name"] for t in tools}
-assert {"list_entities", "describe_entity", "run_plan", "create_sales_order"} <= names
+assert {"list_entities", "describe_entity", "get_report", "run_plan", "create_sales_order"} <= names
 
 entities = json.loads(lines[2]["result"]["content"][0]["text"])
 assert any(e["name"] == "customer" for e in entities)
@@ -59,5 +59,5 @@ assert stock["count"] == 1 and stock["stock"][0]["on_hand"] == 17.0, stock
 assert lines[8]["result"]["isError"] is True, lines[8]
 assert "unknown tool" in lines[8]["result"]["content"][0]["text"]
 
-print("MCP smoke test passed: 19 tools, 9 responses")
+print("MCP smoke test passed: 20 tools, 9 responses")
 PY

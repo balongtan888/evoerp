@@ -51,6 +51,8 @@ enum Cmd {
     Version,
     /// Business overview: counts, order status, open order value, low stock
     Status,
+    /// Aggregated business report: sales by customer/item + inventory valuation
+    Report,
     /// Show the business semantic model (all entities, or one)
     Describe { entity: Option<String> },
     /// Customers
@@ -249,6 +251,15 @@ fn run(cli: Cli) -> Result<()> {
                 print_summary(&data, &summary)
             }
         }
+        Cmd::Report => {
+            let store = Store::open(&data)?;
+            let report = ops::business_report(&store.db);
+            if json_out {
+                print_json(&report)
+            } else {
+                print_business_report(&data, &report)
+            }
+        }
         Cmd::Describe { entity } => cmd_describe(entity, json_out),
         Cmd::Customer(cmd) => cmd_customer(&data, json_out, cmd),
         Cmd::Supplier(cmd) => cmd_supplier(&data, json_out, cmd),
@@ -286,6 +297,63 @@ fn print_summary(data: &Path, s: &serde_json::Value) -> Result<()> {
     );
     println!("open order value: {}", s["open_order_value"]);
     println!("below reorder point: {}", s["below_reorder_point"]);
+    Ok(())
+}
+
+fn print_business_report(data: &Path, r: &serde_json::Value) -> Result<()> {
+    let orders = &r["sales"]["orders"];
+    println!("EvoERP business report — {}", data.display());
+    println!(
+        "orders: total {} | draft {} | confirmed {} | fulfilled {} | cancelled {}",
+        orders["total"],
+        orders["draft"],
+        orders["confirmed"],
+        orders["fulfilled"],
+        orders["cancelled"]
+    );
+    println!(
+        "fulfilled revenue: {} | open order value: {} | avg fulfilled order: {}",
+        r["sales"]["fulfilled_revenue"],
+        r["sales"]["open_order_value"],
+        r["sales"]["average_fulfilled_order"]
+    );
+    println!("sales by customer:");
+    if let Some(rows) = r["by_customer"].as_array() {
+        if rows.is_empty() {
+            println!("  (none)");
+        }
+        for row in rows {
+            println!(
+                "  {} {} — orders={} fulfilled_revenue={} open_value={}",
+                row["customer_id"].as_str().unwrap_or(""),
+                row["name"].as_str().unwrap_or(""),
+                row["orders"],
+                row["fulfilled_revenue"],
+                row["open_order_value"]
+            );
+        }
+    }
+    println!("sales by item:");
+    if let Some(rows) = r["by_item"].as_array() {
+        if rows.is_empty() {
+            println!("  (none)");
+        }
+        for row in rows {
+            println!(
+                "  {} {} — qty_sold={} revenue={}",
+                row["sku"].as_str().unwrap_or(""),
+                row["name"].as_str().unwrap_or(""),
+                row["qty_sold"],
+                row["revenue"]
+            );
+        }
+    }
+    println!(
+        "inventory: on_hand={} value={} below_reorder_point={}",
+        r["inventory"]["total_on_hand"],
+        r["inventory"]["inventory_value"],
+        r["inventory"]["below_reorder_point"]
+    );
     Ok(())
 }
 

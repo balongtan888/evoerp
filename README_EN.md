@@ -21,7 +21,7 @@ customers, suppliers, items, warehouses, the stock ledger and sales orders.
 - **A typed, bounded operation surface (control layer)** — 10 operations
   (create customer/supplier/item/warehouse, stock in/out, create/confirm/
   fulfill/cancel sales order), each with a JSON Schema. In MCP every
-  operation is a tool; plus 8 read-only tools and `run_plan` — 19 tools total.
+  operation is a tool; plus 9 read-only tools (`get_report` included) and `run_plan` — 20 tools total.
 - **Executable plans (orchestration layer)** — a request becomes a
   `{"actions": [...]}` JSON plan; `run_plan` / `evoerp plan` validates and
   executes it atomically (any failure rolls the whole plan back), with

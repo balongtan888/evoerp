@@ -156,6 +156,7 @@ fn call_tool(name: &str, args: &Value, data_path: &Path) -> Result<Value> {
     let mut store = Store::open(data_path)?;
     match name {
         "evoerp_status" => Ok(ops::business_summary(&store.db)),
+        "get_report" => Ok(ops::business_report(&store.db)),
         "list_customers" => Ok(json!({
             "count": store.db.customers.len(),
             "customers": store.db.customers
@@ -235,6 +236,11 @@ fn tool_defs() -> Vec<Value> {
         tool(
             "evoerp_status",
             "Business summary: entity counts, order status counts, open order value, low-stock count.",
+            empty_schema(),
+        ),
+        tool(
+            "get_report",
+            "Aggregated business report: sales by customer and item, fulfilled revenue, open order value, inventory valuation and low-stock list.",
             empty_schema(),
         ),
         tool(

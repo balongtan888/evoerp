@@ -27,7 +27,7 @@ end to end:
   semantic layer) — only after the base-ERP license decision.
 - **Planner**: conversation-aware `ask` (show diff of plan vs current data),
   confirmation prompts, retry on validation errors (plan repair loop).
-- **Misc**: CSV import/export, `evoerp report` summaries.
+- **Misc**: CSV import/export (planned); `evoerp report` summaries — **done** (`evoerp report` / MCP `get_report`).
 
 ## v0.3 — ideas
 

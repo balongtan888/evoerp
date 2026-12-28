@@ -42,13 +42,14 @@ Protocol support: `initialize` (protocol versions `2024-11-05`, `2025-03-26`,
 (`notifications/initialized`, `notifications/cancelled`, ...). Server info:
 `name: evoerp`, `title: EvoERP`.
 
-## Tools (19)
+## Tools (20)
 
-### Read-only (8)
+### Read-only (9)
 
 | tool | arguments | returns |
 | --- | --- | --- |
 | `evoerp_status` | — | counts, order status counts, open order value, low-stock count |
+| `get_report` | — | aggregated report: sales by customer/item, fulfilled revenue, open order value, inventory valuation, low-stock list |
 | `list_entities` | — | the 7 business entities (name, label, description, storage) |
 | `describe_entity` | `{ "entity": "customer" }` | fields, types, relations of one entity |
 | `list_operations` | — | all 10 operations with summary and args JSON Schema |
@@ -96,7 +97,7 @@ step's returned `id`. Returns a `PlanReport`:
 ← {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"evoerp","title":"EvoERP","version":"0.1.0"},"instructions":"..."}}
 → {"jsonrpc":"2.0","method":"notifications/initialized"}
 → {"jsonrpc":"2.0","id":2,"method":"tools/list"}
-← {"jsonrpc":"2.0","id":2,"result":{"tools":[... 19 tools ...]}}
+← {"jsonrpc":"2.0","id":2,"result":{"tools":[... 20 tools ...]}}
 → {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_customer","arguments":{"name":"Acme"}}}
 ← {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{...Customer JSON...}"}],"isError":false}}
 ```
@@ -116,4 +117,4 @@ take this path.
   are not coordinated in v0.1.
 - `scripts/mcp_smoke.sh` runs an end-to-end self-test of the server (used in
   CI): initialize, tools/list, create customer/item, stock in, run_plan,
-  list stock, unknown-tool error — 9 responses, 19 tools.
+  list stock, unknown-tool error — 9 responses, 20 tools.

@@ -7,11 +7,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 license-file = "LICENSE"
 authors = ["JX MAKER"]
+repository = "https://github.com/balongtan888/evoerp"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

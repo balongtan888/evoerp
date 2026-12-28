@@ -2,6 +2,7 @@
 //! `Database` value in memory; persistence is the caller's job (`Store::save`).
 
 use serde_json::json;
+use std::collections::BTreeMap;
 
 use crate::error::{EvoError, Result};
 use crate::model::*;
@@ -569,6 +570,141 @@ pub fn business_summary(db: &Database) -> serde_json::Value {
     })
 }
 
+/// Aggregated business report: sales performance by customer and item plus
+/// inventory valuation. Read-only and deterministic for a given database.
+pub fn business_report(db: &Database) -> serde_json::Value {
+    let (mut draft, mut confirmed, mut fulfilled, mut cancelled) = (0usize, 0, 0, 0);
+    let (mut fulfilled_revenue, mut open_order_value) = (0.0f64, 0.0f64);
+
+    // (name, orders, fulfilled_revenue, open_order_value)
+    let mut by_customer: BTreeMap<String, (String, usize, f64, f64)> = BTreeMap::new();
+    // (qty_sold, revenue)
+    let mut by_item: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+
+    for o in &db.sales_orders {
+        match o.status {
+            OrderStatus::Draft => {
+                draft += 1;
+                open_order_value += o.total;
+            }
+            OrderStatus::Confirmed => {
+                confirmed += 1;
+                open_order_value += o.total;
+            }
+            OrderStatus::Fulfilled => {
+                fulfilled += 1;
+                fulfilled_revenue += o.total;
+                for line in &o.lines {
+                    let e = by_item.entry(line.sku.clone()).or_insert((0.0, 0.0));
+                    e.0 += line.qty;
+                    e.1 += line.amount;
+                }
+            }
+            OrderStatus::Cancelled => cancelled += 1,
+        }
+        if o.status != OrderStatus::Cancelled {
+            let name = db
+                .customers
+                .iter()
+                .find(|c| c.id == o.customer_id)
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| o.customer_id.clone());
+            let e = by_customer
+                .entry(o.customer_id.clone())
+                .or_insert((name, 0, 0.0, 0.0));
+            e.1 += 1;
+            match o.status {
+                OrderStatus::Fulfilled => e.2 += o.total,
+                OrderStatus::Draft | OrderStatus::Confirmed => e.3 += o.total,
+                OrderStatus::Cancelled => {}
+            }
+        }
+    }
+
+    let mut customers: Vec<serde_json::Value> = by_customer
+        .into_iter()
+        .map(|(id, (name, orders, revenue, open))| {
+            json!({
+                "customer_id": id,
+                "name": name,
+                "orders": orders,
+                "fulfilled_revenue": round2(revenue),
+                "open_order_value": round2(open)
+            })
+        })
+        .collect();
+    customers.sort_by(|a, b| {
+        let ra = a["fulfilled_revenue"].as_f64().unwrap_or(0.0);
+        let rb = b["fulfilled_revenue"].as_f64().unwrap_or(0.0);
+        rb.total_cmp(&ra).then_with(|| {
+            let oa = a["open_order_value"].as_f64().unwrap_or(0.0);
+            let ob = b["open_order_value"].as_f64().unwrap_or(0.0);
+            ob.total_cmp(&oa)
+        })
+    });
+
+    let mut items: Vec<serde_json::Value> = by_item
+        .into_iter()
+        .map(|(sku, (qty, revenue))| {
+            let item = db.items.iter().find(|i| i.sku == sku);
+            json!({
+                "sku": sku,
+                "name": item.map(|i| i.name.clone()).unwrap_or_default(),
+                "qty_sold": round2(qty),
+                "revenue": round2(revenue)
+            })
+        })
+        .collect();
+    items.sort_by(|a, b| {
+        let ra = a["revenue"].as_f64().unwrap_or(0.0);
+        let rb = b["revenue"].as_f64().unwrap_or(0.0);
+        rb.total_cmp(&ra)
+    });
+
+    let levels = stock_levels(db);
+    let mut total_on_hand = 0.0f64;
+    let mut inventory_value = 0.0f64;
+    let mut low_stock = Vec::new();
+    for l in &levels {
+        total_on_hand += l.on_hand;
+        if let Some(item) = db.items.iter().find(|i| i.sku == l.sku) {
+            inventory_value += l.on_hand * item.unit_price;
+        }
+        if l.below_reorder_point {
+            low_stock.push(json!({
+                "sku": l.sku,
+                "name": l.name,
+                "warehouse_id": l.warehouse_id,
+                "on_hand": l.on_hand,
+                "reorder_point": l.reorder_point
+            }));
+        }
+    }
+
+    json!({
+        "sales": {
+            "orders": {
+                "total": db.sales_orders.len(),
+                "draft": draft,
+                "confirmed": confirmed,
+                "fulfilled": fulfilled,
+                "cancelled": cancelled
+            },
+            "fulfilled_revenue": round2(fulfilled_revenue),
+            "open_order_value": round2(open_order_value),
+            "average_fulfilled_order": if fulfilled > 0 { round2(fulfilled_revenue / fulfilled as f64) } else { 0.0 }
+        },
+        "by_customer": customers,
+        "by_item": items,
+        "inventory": {
+            "total_on_hand": round2(total_on_hand),
+            "inventory_value": round2(inventory_value),
+            "below_reorder_point": low_stock.len(),
+            "low_stock": low_stock
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -694,5 +830,43 @@ mod tests {
         let s = business_summary(&db);
         assert_eq!(s["sales_orders"]["confirmed"], 1);
         assert_eq!(s["open_order_value"], 20.0);
+    }
+
+    #[test]
+    fn business_report_aggregates_sales_and_inventory() {
+        let mut db = seeded();
+        stock_in(&mut db, "SKU-001", None, 8.0, "PO-1").unwrap();
+        let o1 = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[("SKU-001".to_string(), 4.0, None)],
+            "",
+        )
+        .unwrap();
+        confirm_sales_order(&mut db, &o1.id).unwrap();
+        fulfill_sales_order(&mut db, &o1.id).unwrap();
+        let _o2 = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[("SKU-002".to_string(), 2.0, None)],
+            "",
+        )
+        .unwrap();
+
+        let r = business_report(&db);
+        assert_eq!(r["sales"]["orders"]["fulfilled"], 1);
+        assert_eq!(r["sales"]["orders"]["draft"], 1);
+        assert_eq!(r["sales"]["fulfilled_revenue"], 10.0);
+        assert_eq!(r["sales"]["open_order_value"], 20.0);
+        assert_eq!(r["sales"]["average_fulfilled_order"], 10.0);
+        assert_eq!(r["by_item"][0]["sku"], "SKU-001");
+        assert_eq!(r["by_item"][0]["qty_sold"], 4.0);
+        assert_eq!(r["by_item"][0]["revenue"], 10.0);
+        assert_eq!(r["by_customer"][0]["name"], "张三");
+        assert_eq!(r["by_customer"][0]["fulfilled_revenue"], 10.0);
+        assert_eq!(r["by_customer"][0]["open_order_value"], 20.0);
+        assert_eq!(r["inventory"]["total_on_hand"], 4.0);
+        assert_eq!(r["inventory"]["inventory_value"], 10.0);
+        assert_eq!(r["inventory"]["below_reorder_point"], 1);
     }
 }

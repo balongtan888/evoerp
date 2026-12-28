@@ -34,7 +34,7 @@ evoerp/
 
 | principle layer | v0.1 status |
 | --- | --- |
-| A. AI ERP 统一控制层 | ✅ `evoerp mcp` — 19 typed tools, fixed schemas, one control surface |
+| A. AI ERP 统一控制层 | ✅ `evoerp mcp` — 20 typed tools, fixed schemas, one control surface |
 | B. ERP 业务语义层 | ✅ `semantics.rs` — 7 entities with fields, types, relations |
 | C. AI 业务编排层 | ✅ `Plan` + `execute_plan` + `evoerp ask` (OpenAI-compatible) |
 | D. AI 软件工程层 | — roadmap |

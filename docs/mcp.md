@@ -2,7 +2,7 @@
 
 `evoerp mcp` runs a **Model Context Protocol** server over stdio
 (newline-delimited JSON-RPC 2.0 on stdin/stdout; diagnostics go to stderr).
-Any MCP client — Claude Desktop, Claude Code, Cursor, Windsurf, or your own
+Any MCP client — Cursor, Windsurf, 豆包工作台, or your own
 agent — can then read and change EvoERP business data.
 
 ## Client configuration

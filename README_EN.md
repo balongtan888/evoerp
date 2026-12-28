@@ -2,7 +2,7 @@
 
 > EvoERP is a pure-Rust, AI-native ERP foundation: a business-semantics layer
 > plus an AI control layer. One binary (`evoerp`) provides both a **CLI** and
-> an **MCP stdio server**, so AI assistants (Claude, Cursor, ...) can
+> an **MCP stdio server**, so AI assistants (ChatGPT, Cursor, ...) can
 > understand customers, items, stock and sales orders and safely read or
 > change business data through typed operations.
 
@@ -114,5 +114,4 @@ Dependency direction: `evoerp-cli` → `evoerp-agent` → `evoerp-core`.
 
 ## License
 
-Apache-2.0 (provisional for v0.1 — the final project license is decided
-together with the base-ERP selection; see [docs/selection.md](docs/selection.md)).
+Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) — MIT-style terms for everyone except Anthropic / Claude and related Excluded Parties; source-available, not an OSI-approved open-source license and not a non-commercial license.

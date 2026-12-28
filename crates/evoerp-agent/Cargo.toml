@@ -4,7 +4,7 @@ description = "EvoERP agent layer: turns natural language into EvoERP plans via 
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 
 [dependencies]

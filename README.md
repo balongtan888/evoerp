@@ -1,6 +1,6 @@
 # EvoERP：AI 原生开源 ERP（纯 Rust）
 
-> EvoERP —— 纯 Rust 写的 AI 原生开源 ERP 底座：业务语义层 + AI 统一控制层。一个二进制 `evoerp` 同时提供 **命令行 CLI** 和 **MCP stdio 服务**，让 Claude / Cursor / 豆包等 AI 助手看懂客户、物料、库存、销售订单，并通过受控操作安全地读写业务数据。
+> EvoERP —— 纯 Rust 写的 AI 原生开源 ERP 底座：业务语义层 + AI 统一控制层。一个二进制 `evoerp` 同时提供 **命令行 CLI** 和 **MCP stdio 服务**，让 ChatGPT / Cursor / 豆包等 AI 助手看懂客户、物料、库存、销售订单，并通过受控操作安全地读写业务数据。
 
 `evoerp` 是 EvoERP 的 v0.1 实现：不做“又一个 ERP 大而全”，只做 [docs/principles.md](docs/principles.md) 里说的那部分——**AI ERP 统一控制层 + ERP 业务语义层 + AI 业务编排层**，业务底座落在最小可运行闭环：客户 / 供应商 / 物料 / 仓库 / 库存流水 / 销售订单。
 
@@ -114,7 +114,7 @@ v0.2 计划：采购订单与收货、发票与应收/应付、多仓库调拨�
 
 ## 许可
 
-Apache-2.0（v0.1 暂定；最终许可证按选型清单在基础 ERP 方案确定后拍板，见 [docs/selection.md](docs/selection.md)）。
+采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE) —— MIT 风格授权，明确排除 Anthropic / Claude 及相关主体；属于源码可用（Source Available）协议，**不是 OSI 标准开源许可证**，也**不是 Non-Commercial 非商业协议**。
 
 ## 致谢
 

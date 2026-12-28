@@ -105,8 +105,9 @@ there is exactly one implementation of every business rule.
 | `chrono` | MIT OR Apache-2.0 | RFC 3339 timestamps (clock only) |
 | `ureq` | MIT OR Apache-2.0 | blocking HTTPS client for OpenAI-compatible endpoints (rustls, no C) |
 
-All dependencies are OSI-approved, permissive (MIT / Apache-2.0) and
-compatible with the project's Apache-2.0 license. See
+All dependencies are OSI-approved and permissive (MIT / Apache-2.0); they
+keep their own licenses, while the project's own code is source-available
+under MITNC-1.0 (MIT + NO CLAUDE). See
 [docs/selection.md](selection.md) for the full selection checklist and the
 license traps found in the wider candidate list (n8n, Dify, Camunda, Redis,
 AutoGen, ToolJet, Budibase).

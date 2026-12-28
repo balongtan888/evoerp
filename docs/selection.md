@@ -9,8 +9,8 @@
 
 1. **基础 ERP 选型是全局前置项**：候选的许可证直接决定 EvoERP 主项目
    许可证能怎么选（§1）。v0.1 的做法是**不 fork 任何 GPL ERP**——先用
-   纯 Rust 写 AI 控制层 + 业务语义层 + 编排层，许可证暂定 Apache-2.0，
-   与上游无派生关系。
+   纯 Rust 写 AI 控制层 + 业务语义层 + 编排层，自有代码许可证为
+   MITNC-1.0（MIT + NO CLAUDE，见 LICENSE），与上游无派生关系。
 2. 候选名单里有一批「不是 OSI 开源 / 已过期 / 已进维护模式」的项目
    （§2），按 `principles.md` 的「开源优先」标准要先隔离，不能当开源组件用。
 3. v0.1 实际依赖 7 个 Rust crate，全部 MIT / Apache-2.0 双许可（§3）。
@@ -78,7 +78,7 @@ Plan 格式保持独立；未来对接 ERPNext/Odoo 走适配层，而不是 for
 | `chrono` | 0.4.x | MIT OR Apache-2.0 | RFC 3339 时间戳（仅 clock） |
 | `ureq` | 3.x | MIT OR Apache-2.0 | OpenAI 兼容端点 HTTPS（rustls，无 C） |
 
-全部为 OSI 认可、与 Apache-2.0 兼容的宽松许可；无 GPL / AGPL 传递依赖。
+全部为 OSI 认可的宽松许可（MIT / Apache-2.0），各依赖保留各自许可证；无 GPL / AGPL 传递依赖。
 
 ## 4. v0.2 之后待选（尚未拍板）
 

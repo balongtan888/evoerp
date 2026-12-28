@@ -3,6 +3,16 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [Unreleased] — 2026-12-28
+
+### Changed
+
+- License switched to **MIT + NO CLAUDE License (MITNC-1.0)**
+  (`LicenseRef-MITNC-1.0`): source-available, not OSI-approved and not a
+  non-commercial license; Anthropic / Claude and related Excluded Parties
+  receive no license. `Cargo.toml` now uses `license-file = "LICENSE"`.
+- Added `CODE_OF_CONDUCT.md`; README / docs updated accordingly.
+
 ## [0.1.0] — 2026-12-27
 
 First public skeleton: the AI control layer, the ERP business-semantic layer

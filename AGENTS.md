@@ -1,7 +1,7 @@
 # AGENTS.md — notes for AI coding agents working on this repository
 
 EvoERP is an AI-native, open-source ERP foundation written in pure Rust.
-This file tells AI agents (Claude Code, Cursor, Codex, ...) and human
+This file tells AI agents (Codex, Cursor, ...) and human
 maintainers how the repository is organized and what the rules are.
 
 ## Repository map

@@ -3,6 +3,12 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.14.0] - 2026-12-29
+
+### Fixed
+- MCP `run_plan` 的 `dry_run` 改为严格布尔校验，字符串 `"true"` 等非布尔值直接报错，防止错误参数触发真实写入；新增 MCP 回归测试。
+- `confirm_sales_order` 在信用额度判断前校验 `credit_limit` 为有限且非负数，拒绝负数、NaN 或 Infinity 客户绕过或扰乱信用检查；新增回归测试。
+
 ## [0.13.0] - 2026-12-29
 
 ### Fixed

@@ -195,10 +195,15 @@ fn call_tool(name: &str, args: &Value, data_path: &Path) -> Result<Value> {
                     .to_string(),
                 actions,
             };
-            let dry_run = args
-                .get("dry_run")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let dry_run = match args.get("dry_run") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(value)) => *value,
+                Some(other) => {
+                    return Err(anyhow!(
+                        "argument 'dry_run' must be a boolean, got {other}"
+                    ))
+                }
+            };
             let report = execute_plan(&mut store.db, &plan, dry_run)?;
             if !dry_run {
                 store.save()?;
@@ -315,4 +320,59 @@ fn tool_defs() -> Vec<Value> {
     ));
 
     tools
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_path(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "evoerp-mcp-{tag}-{}-{nanos}.json",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn run_plan_dry_run_must_be_boolean_and_never_miswrites() {
+        let path = temp_path("dry-run");
+        let _ = std::fs::remove_file(&path);
+        let actions = json!([{"op": "create_warehouse", "args": {"name": "Main"}}]);
+
+        let err = call_tool(
+            "run_plan",
+            &json!({"dry_run": "true", "actions": actions}),
+            &path,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("dry_run"), "{err}");
+        assert!(
+            !path.exists(),
+            "a string dry_run flag must not be treated as a real write"
+        );
+
+        let report = call_tool(
+            "run_plan",
+            &json!({"dry_run": true, "actions": actions}),
+            &path,
+        )
+        .unwrap();
+        assert_eq!(report["dry_run"], json!(true));
+        assert!(!path.exists(), "dry_run preview must not persist the store");
+
+        let report = call_tool(
+            "run_plan",
+            &json!({"dry_run": false, "actions": actions}),
+            &path,
+        )
+        .unwrap();
+        assert_eq!(report["dry_run"], json!(false));
+        assert!(path.exists(), "real run must persist the store");
+        let _ = std::fs::remove_file(&path);
+    }
 }

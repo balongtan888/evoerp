@@ -513,6 +513,12 @@ pub fn confirm_sales_order(db: &mut Database, id: &str) -> Result<SalesOrder> {
             order.id
         )));
     };
+    if !customer.credit_limit.is_finite() || customer.credit_limit < 0.0 {
+        return Err(EvoError::Validation(format!(
+            "customer {} credit_limit must be a finite number >= 0 (got {})",
+            customer.name, customer.credit_limit
+        )));
+    }
     if customer.credit_limit > 0.0 {
         let outstanding: f64 = db
             .sales_orders
@@ -1155,6 +1161,27 @@ mod tests {
         assert!(err.to_string().contains("is not finite"), "{err}");
         assert_eq!(stock_db.sales_orders[0].status, OrderStatus::Confirmed);
         assert_eq!(stock_db.stock_moves.len(), 2);
+    }
+
+    #[test]
+    fn confirm_rejects_invalid_customer_credit_limit() {
+        for bad in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut db = seeded();
+            let order = create_sales_order(
+                &mut db,
+                "CUST-0001",
+                &[("SKU-002".to_string(), 1.0, None)],
+                "",
+            )
+            .unwrap();
+            db.customers[0].credit_limit = bad;
+            let err = confirm_sales_order(&mut db, &order.id).unwrap_err();
+            assert!(
+                err.to_string().contains("credit_limit must be a finite"),
+                "bad={bad}: {err}"
+            );
+            assert_eq!(db.sales_orders[0].status, OrderStatus::Draft);
+        }
     }
 
     #[test]

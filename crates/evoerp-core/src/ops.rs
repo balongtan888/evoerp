@@ -518,17 +518,28 @@ pub fn fulfill_sales_order(db: &mut Database, id: &str) -> Result<SalesOrder> {
 
     let order_id = db.sales_orders[idx].id.clone();
     let lines = db.sales_orders[idx].lines.clone();
+    for line in &lines {
+        validate_qty(line.qty).map_err(|_| {
+            EvoError::Validation(format!(
+                "sales order {order_id} has invalid quantity {} for SKU '{}'",
+                line.qty, line.sku
+            ))
+        })?;
+    }
 
-    // Aggregate demand per SKU (the same SKU may appear on several lines)
-    // without rescanning the move ledger for every line.
+    // Aggregate demand per SKU case-insensitively (stock lookups and SKU
+    // uniqueness are case-insensitive). Two lines such as `SKU-001` and
+    // `sku-001` must compete for the same stock instead of each passing
+    // individually and overdrawing the ledger.
     let need = {
         let mut need: Vec<(String, f64)> = Vec::new();
-        let mut index: HashMap<&str, usize> = HashMap::new();
+        let mut index: HashMap<String, usize> = HashMap::new();
         for line in &lines {
-            if let Some(&i) = index.get(line.sku.as_str()) {
+            let key = line.sku.to_lowercase();
+            if let Some(&i) = index.get(&key) {
                 need[i].1 += line.qty;
             } else {
-                index.insert(line.sku.as_str(), need.len());
+                index.insert(key, need.len());
                 need.push((line.sku.clone(), line.qty));
             }
         }
@@ -863,6 +874,46 @@ mod tests {
         // Order stays confirmed, stock untouched.
         assert_eq!(db.sales_orders[0].status, OrderStatus::Confirmed);
         assert_eq!(stock_on_hand(&db, "SKU-001", None), 2.0);
+    }
+
+    #[test]
+    fn fulfill_aggregates_case_variant_skus_and_rejects_nonpositive_lines() {
+        let mut db = seeded();
+        stock_in(&mut db, "SKU-001", None, 5.0, "PO-1").unwrap();
+        let order = create_sales_order(
+            &mut db,
+            "张三",
+            &[("SKU-001".to_string(), 3.0, None)],
+            "test",
+        )
+        .unwrap();
+        confirm_sales_order(&mut db, &order.id).unwrap();
+        let mut variant = db.sales_orders[0].lines[0].clone();
+        variant.sku = "sku-001".into();
+        db.sales_orders[0].lines.push(variant);
+
+        let err = fulfill_sales_order(&mut db, &order.id).unwrap_err();
+        match err {
+            EvoError::InsufficientStock {
+                requested,
+                available,
+                ..
+            } => {
+                assert!((requested - 6.0).abs() < EPS, "requested={requested}");
+                assert!((available - 5.0).abs() < EPS, "available={available}");
+            }
+            other => panic!("expected InsufficientStock, got {other:?}"),
+        }
+        assert_eq!(db.sales_orders[0].status, OrderStatus::Confirmed);
+        assert_eq!(stock_on_hand(&db, "SKU-001", None), 5.0);
+
+        stock_in(&mut db, "SKU-001", None, 10.0, "PO-2").unwrap();
+        db.sales_orders[0].lines = vec![db.sales_orders[0].lines[0].clone()];
+        db.sales_orders[0].lines[0].qty = -2.0;
+        let err = fulfill_sales_order(&mut db, &order.id).unwrap_err();
+        assert!(matches!(err, EvoError::Validation(_)), "{err:?}");
+        assert_eq!(db.sales_orders[0].status, OrderStatus::Confirmed);
+        assert_eq!(stock_on_hand(&db, "SKU-001", None), 15.0);
     }
 
     #[test]

@@ -3,6 +3,12 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.11.0] - 2026-12-29
+
+### Fixed
+- `fulfill_sales_order` 按 SKU 大小写不敏感聚合订单行需求，修复同一 SKU 的 `SKU-001` 与 `sku-001` 两行分别通过库存检查、合并出库后导致库存透支为负的问题；新增大小写混合 SKU 回归测试。
+- `fulfill_sales_order` 在出库前校验订单行数量必须为有限正数，拒绝导入或手工篡改数据库中的零/负数量行，避免负数出库反向增加库存；新增非法数量回归测试。
+
 ## [0.10.0] - 2026-12-29
 
 ### Fixed

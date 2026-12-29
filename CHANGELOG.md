@@ -3,6 +3,11 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.13.0] - 2026-12-29
+
+### Fixed
+- 库存入库、出库与销售履约增加非有限总量防护：入库拒绝会让现有库存溢出为非有限数的操作，出库拒绝在损坏账本上以无穷大库存放行，销售履约拒绝多行需求合计溢出或现有库存非有限；新增回归测试。
+
 ## [0.12.0] - 2026-12-29
 
 ### Fixed

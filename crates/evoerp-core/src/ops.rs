@@ -265,6 +265,13 @@ pub fn stock_in(
     validate_qty(qty)?;
     let canonical_sku = find_item(db, sku)?.sku.clone();
     let wh = resolve_warehouse(db, warehouse)?;
+    let current = stock_on_hand(db, &canonical_sku, Some(&wh.id));
+    if !current.is_finite() || !(current + qty).is_finite() {
+        return Err(EvoError::Validation(format!(
+            "stock on hand for SKU '{}' in warehouse '{}' would become non-finite",
+            canonical_sku, wh.id
+        )));
+    }
     let id = db.alloc_stock_move_id();
     let mv = StockMove {
         id,
@@ -290,6 +297,12 @@ pub fn stock_out(
     let canonical_sku = find_item(db, sku)?.sku.clone();
     let wh = resolve_warehouse(db, warehouse)?;
     let available = stock_on_hand(db, &canonical_sku, Some(&wh.id));
+    if !available.is_finite() {
+        return Err(EvoError::Validation(format!(
+            "stock on hand for SKU '{}' in warehouse '{}' is not finite",
+            canonical_sku, wh.id
+        )));
+    }
     if available + EPS < qty {
         return Err(EvoError::InsufficientStock {
             sku: canonical_sku,
@@ -567,6 +580,13 @@ pub fn fulfill_sales_order(db: &mut Database, id: &str) -> Result<SalesOrder> {
         }
         need
     };
+    for (sku, qty) in &need {
+        if !qty.is_finite() {
+            return Err(EvoError::Validation(format!(
+                "sales order {order_id} demand for SKU '{sku}' overflows"
+            )));
+        }
+    }
 
     let wh = default_warehouse(db);
     let available_by_sku: HashMap<String, f64> = {
@@ -588,6 +608,12 @@ pub fn fulfill_sales_order(db: &mut Database, id: &str) -> Result<SalesOrder> {
             .get(&sku.to_lowercase())
             .copied()
             .unwrap_or(0.0);
+        if !available.is_finite() {
+            return Err(EvoError::Validation(format!(
+                "stock on hand for SKU '{sku}' in warehouse '{}' is not finite",
+                wh.id
+            )));
+        }
         if available + EPS < *qty {
             return Err(EvoError::InsufficientStock {
                 sku: sku.clone(),
@@ -1050,6 +1076,85 @@ mod tests {
         let err = confirm_sales_order(&mut db, &bad_total.id).unwrap_err();
         assert!(err.to_string().contains("total must be a finite"), "{err}");
         assert_eq!(db.sales_orders[idx2].status, OrderStatus::Draft);
+    }
+
+    #[test]
+    fn non_finite_inventory_and_demand_are_rejected() {
+        let mut db = seeded();
+        stock_in(&mut db, "SKU-001", None, f64::MAX, "PO-1").unwrap();
+        let moves_before = db.stock_moves.len();
+        let err = stock_in(&mut db, "SKU-001", None, f64::MAX, "PO-2").unwrap_err();
+        assert!(
+            err.to_string().contains("would become non-finite"),
+            "{err}"
+        );
+        assert_eq!(db.stock_moves.len(), moves_before);
+        assert!(stock_on_hand(&db, "SKU-001", None).is_finite());
+
+        // A legacy or corrupted ledger may already contain overflowing totals;
+        // stock_out must not treat infinity as available stock.
+        let wh = default_warehouse(&mut db);
+        let corrupt_id = db.alloc_stock_move_id();
+        db.stock_moves.push(StockMove {
+            id: corrupt_id,
+            sku: "SKU-001".into(),
+            warehouse_id: wh.id.clone(),
+            qty: f64::MAX,
+            direction: MoveDirection::In,
+            reference: "corrupt".into(),
+            at: now_rfc3339(),
+        });
+        assert!(stock_on_hand(&db, "SKU-001", None).is_infinite());
+        let err = stock_out(&mut db, "SKU-001", None, 1.0, "adj").unwrap_err();
+        assert!(matches!(err, EvoError::Validation(_)), "{err:?}");
+        assert_eq!(db.stock_moves.len(), moves_before + 1);
+
+        // Two finite order lines whose aggregate demand overflows must fail
+        // before any outbound move is written.
+        let mut demand_db = seeded();
+        stock_in(&mut demand_db, "SKU-001", None, f64::MAX, "PO-1").unwrap();
+        let order = create_sales_order(
+            &mut demand_db,
+            "CUST-0001",
+            &[
+                ("SKU-001".to_string(), f64::MAX, Some(0.0)),
+                ("SKU-001".to_string(), f64::MAX, Some(0.0)),
+            ],
+            "",
+        )
+        .unwrap();
+        confirm_sales_order(&mut demand_db, &order.id).unwrap();
+        let err = fulfill_sales_order(&mut demand_db, &order.id).unwrap_err();
+        assert!(err.to_string().contains("demand for SKU 'SKU-001' overflows"), "{err}");
+        assert_eq!(demand_db.sales_orders[0].status, OrderStatus::Confirmed);
+        assert_eq!(demand_db.stock_moves.len(), 1);
+
+        // Existing overflowed stock must also block fulfillment.
+        let mut stock_db = seeded();
+        stock_in(&mut stock_db, "SKU-001", None, f64::MAX, "PO-1").unwrap();
+        let wh = default_warehouse(&mut stock_db);
+        let corrupt_id = stock_db.alloc_stock_move_id();
+        stock_db.stock_moves.push(StockMove {
+            id: corrupt_id,
+            sku: "SKU-001".into(),
+            warehouse_id: wh.id,
+            qty: f64::MAX,
+            direction: MoveDirection::In,
+            reference: "corrupt".into(),
+            at: now_rfc3339(),
+        });
+        let order = create_sales_order(
+            &mut stock_db,
+            "CUST-0001",
+            &[("SKU-001".to_string(), 1.0, Some(0.0))],
+            "",
+        )
+        .unwrap();
+        confirm_sales_order(&mut stock_db, &order.id).unwrap();
+        let err = fulfill_sales_order(&mut stock_db, &order.id).unwrap_err();
+        assert!(err.to_string().contains("is not finite"), "{err}");
+        assert_eq!(stock_db.sales_orders[0].status, OrderStatus::Confirmed);
+        assert_eq!(stock_db.stock_moves.len(), 2);
     }
 
     #[test]

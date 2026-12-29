@@ -3,6 +3,11 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.6.0] - 2026-12-29
+
+### Fixed
+- `plan_from_text` 改为在字符串/转义感知下扫描成对的顶层 `{...}` JSON 对象，兼容前后说明文字里夹带 `{}` 花括号的情况，不再被旧的 first-`{`..last-`}` 切片误伤；补充回归测试。
+
 ## [0.5.0] - 2026-12-29
 
 ### Changed

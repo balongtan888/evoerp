@@ -3,6 +3,16 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.4.0] - 2026-12-29
+
+### Changed
+- `stock_levels` 使用嵌套 HashMap 并预计算仓库小写键，消除 item×warehouse 循环里的字符串分配与键构造；复杂度保持 O(moves + items×warehouses)。
+- `fulfill_sales_order` 用 HashMap 聚合订单行需求并一次性汇总库存，去掉 O(lines²) 与逐 SKU 扫描流水。
+- `create_sales_order` 预建 SKU 索引，按行查物料从 O(lines×items) 降为 O(items+lines)。
+
+### Fixed
+- `Store::save` 仅在 Windows 上走删除后重命名的兜底，Unix 重命名失败不再误删原数据库；临时文件名加原子序号避免并发覆盖。
+
 ## [0.3.0] - 2026-12-28
 
 ### Changed

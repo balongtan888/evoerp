@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{EvoError, Result};
 use crate::model::{Database, SCHEMA_VERSION};
@@ -56,24 +57,63 @@ impl Store {
             fh.write_all(b"\n")?;
             fh.sync_all()?;
         }
-        if fs::rename(&tmp, &self.path).is_err() {
-            // Windows does not replace an existing destination with rename.
-            if self.path.exists() {
-                fs::remove_file(&self.path)?;
-                fs::rename(&tmp, &self.path)?;
-            } else {
-                return Err(std::io::Error::last_os_error().into());
+        if let Err(primary_err) = fs::rename(&tmp, &self.path) {
+            // Only Windows needs the remove-then-rename fallback. On Unix a
+            // failed rename must never delete the existing database.
+            #[cfg(windows)]
+            {
+                if self.path.exists() {
+                    fs::remove_file(&self.path)?;
+                    if let Err(second_err) = fs::rename(&tmp, &self.path) {
+                        let _ = fs::remove_file(&tmp);
+                        return Err(second_err.into());
+                    }
+                    return Ok(());
+                }
             }
+            let _ = fs::remove_file(&tmp);
+            return Err(primary_err.into());
         }
         Ok(())
     }
 }
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn tmp_path(path: &Path) -> PathBuf {
     let mut name = path
         .file_name()
         .map(|s| s.to_os_string())
         .unwrap_or_default();
-    name.push(format!(".{}.tmp", std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    name.push(format!(".{}.{}.tmp", std::process::id(), seq));
     path.with_file_name(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Database;
+
+    #[test]
+    fn save_is_atomic_and_leaves_no_temp_files() {
+        let dir = std::env::temp_dir().join(format!("evoerp-save-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("db.json");
+        let store = Store {
+            path: path.clone(),
+            db: Database::default(),
+        };
+        store.save().unwrap();
+        store.save().unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.trim_end().ends_with('}'));
+        let names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["db.json".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -317,22 +317,27 @@ pub fn stock_out(
 /// O(items * warehouses). The old implementation rescanned every move for
 /// every pair, which became quadratic on large inventories.
 pub fn stock_levels(db: &Database) -> Vec<StockLevel> {
-    let mut totals: HashMap<(String, String), f64> = HashMap::with_capacity(db.stock_moves.len());
+    let mut totals: HashMap<String, HashMap<String, f64>> =
+        HashMap::with_capacity(db.stock_moves.len());
     for m in &db.stock_moves {
         let delta = match m.direction {
             MoveDirection::In => m.qty,
             MoveDirection::Out => -m.qty,
         };
         *totals
-            .entry((m.sku.to_lowercase(), m.warehouse_id.to_lowercase()))
+            .entry(m.sku.to_lowercase())
+            .or_default()
+            .entry(m.warehouse_id.to_lowercase())
             .or_insert(0.0) += delta;
     }
+    let wh_keys: Vec<String> = db.warehouses.iter().map(|w| w.id.to_lowercase()).collect();
     let mut out = Vec::with_capacity(db.items.len().saturating_mul(db.warehouses.len()));
     for item in &db.items {
         let sku_key = item.sku.to_lowercase();
-        for wh in &db.warehouses {
-            let on_hand = totals
-                .get(&(sku_key.clone(), wh.id.to_lowercase()))
+        let per_warehouse = totals.get(&sku_key);
+        for (idx, wh) in db.warehouses.iter().enumerate() {
+            let on_hand = per_warehouse
+                .and_then(|m| m.get(&wh_keys[idx]))
                 .copied()
                 .unwrap_or(0.0);
             out.push(StockLevel {
@@ -369,27 +374,39 @@ pub fn create_sales_order(
     }
     let customer_id = resolve_customer(db, customer_ref)?.id.clone();
 
-    let mut order_lines = Vec::with_capacity(lines.len());
-    let mut total = 0.0_f64;
-    for (sku, qty, unit_price) in lines {
-        validate_qty(*qty)?;
-        let item = find_item(db, sku)?.clone();
-        let price = unit_price.unwrap_or(item.unit_price);
-        if !price.is_finite() || price < 0.0 {
-            return Err(EvoError::Validation(format!(
-                "unit_price for {} must be a finite number >= 0",
-                item.sku
-            )));
+    let (order_lines, total) = {
+        let item_index: HashMap<String, &Item> =
+            db.items.iter().map(|i| (i.sku.to_lowercase(), i)).collect();
+        let mut order_lines = Vec::with_capacity(lines.len());
+        let mut total = 0.0_f64;
+        for (sku, qty, unit_price) in lines {
+            validate_qty(*qty)?;
+            let trimmed = sku.trim();
+            if trimmed.is_empty() {
+                return Err(EvoError::Validation("item sku is required".into()));
+            }
+            let item = item_index
+                .get(&trimmed.to_lowercase())
+                .copied()
+                .ok_or_else(|| EvoError::NotFound(format!("item sku '{trimmed}'")))?;
+            let price = unit_price.unwrap_or(item.unit_price);
+            if !price.is_finite() || price < 0.0 {
+                return Err(EvoError::Validation(format!(
+                    "unit_price for {} must be a finite number >= 0",
+                    item.sku
+                )));
+            }
+            let amount = round2(qty * price);
+            total += amount;
+            order_lines.push(OrderLine {
+                sku: item.sku.clone(),
+                qty: *qty,
+                unit_price: price,
+                amount,
+            });
         }
-        let amount = round2(qty * price);
-        total += amount;
-        order_lines.push(OrderLine {
-            sku: item.sku.clone(),
-            qty: *qty,
-            unit_price: price,
-            amount,
-        });
-    }
+        (order_lines, total)
+    };
 
     let id = db.alloc_sales_order_id();
     let order = SalesOrder {
@@ -484,19 +501,42 @@ pub fn fulfill_sales_order(db: &mut Database, id: &str) -> Result<SalesOrder> {
     let order_id = db.sales_orders[idx].id.clone();
     let lines = db.sales_orders[idx].lines.clone();
 
-    // Aggregate demand per SKU (the same SKU may appear on several lines).
-    let mut need: Vec<(String, f64)> = Vec::new();
-    for line in &lines {
-        if let Some(entry) = need.iter_mut().find(|e| e.0 == line.sku) {
-            entry.1 += line.qty;
-        } else {
-            need.push((line.sku.clone(), line.qty));
+    // Aggregate demand per SKU (the same SKU may appear on several lines)
+    // without rescanning the move ledger for every line.
+    let need = {
+        let mut need: Vec<(String, f64)> = Vec::new();
+        let mut index: HashMap<&str, usize> = HashMap::new();
+        for line in &lines {
+            if let Some(&i) = index.get(line.sku.as_str()) {
+                need[i].1 += line.qty;
+            } else {
+                index.insert(line.sku.as_str(), need.len());
+                need.push((line.sku.clone(), line.qty));
+            }
         }
-    }
+        need
+    };
 
     let wh = default_warehouse(db);
+    let available_by_sku: HashMap<String, f64> = {
+        let mut totals: HashMap<String, f64> = HashMap::new();
+        for m in &db.stock_moves {
+            if !m.warehouse_id.eq_ignore_ascii_case(&wh.id) {
+                continue;
+            }
+            let delta = match m.direction {
+                MoveDirection::In => m.qty,
+                MoveDirection::Out => -m.qty,
+            };
+            *totals.entry(m.sku.to_lowercase()).or_insert(0.0) += delta;
+        }
+        totals
+    };
     for (sku, qty) in &need {
-        let available = stock_on_hand(db, sku, Some(&wh.id));
+        let available = available_by_sku
+            .get(&sku.to_lowercase())
+            .copied()
+            .unwrap_or(0.0);
         if available + EPS < *qty {
             return Err(EvoError::InsufficientStock {
                 sku: sku.clone(),

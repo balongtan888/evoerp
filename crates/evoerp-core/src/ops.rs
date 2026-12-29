@@ -683,9 +683,21 @@ pub fn business_report(db: &Database) -> serde_json::Value {
         }
     }
 
-    let mut customers: Vec<serde_json::Value> = by_customer
+    // Sort typed tuples before building JSON: the old code indexed
+    // serde_json::Value in every comparator call, which was slow for large
+    // reports and did unnecessary Value lookups.
+    let mut customer_rows: Vec<(String, String, usize, f64, f64)> = by_customer
         .into_iter()
-        .map(|(id, (name, orders, revenue, open))| {
+        .map(|(id, (name, orders, revenue, open))| (id, name, orders, revenue, open))
+        .collect();
+    customer_rows.sort_by(|a, b| {
+        b.3.total_cmp(&a.3)
+            .then_with(|| b.4.total_cmp(&a.4))
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    let customers: Vec<serde_json::Value> = customer_rows
+        .into_iter()
+        .map(|(id, name, orders, revenue, open)| {
             json!({
                 "customer_id": id,
                 "name": name,
@@ -695,23 +707,21 @@ pub fn business_report(db: &Database) -> serde_json::Value {
             })
         })
         .collect();
-    customers.sort_by(|a, b| {
-        let ra = a["fulfilled_revenue"].as_f64().unwrap_or(0.0);
-        let rb = b["fulfilled_revenue"].as_f64().unwrap_or(0.0);
-        rb.total_cmp(&ra).then_with(|| {
-            let oa = a["open_order_value"].as_f64().unwrap_or(0.0);
-            let ob = b["open_order_value"].as_f64().unwrap_or(0.0);
-            ob.total_cmp(&oa)
-        })
-    });
 
-    let mut items: Vec<serde_json::Value> = by_item
+    let mut item_rows: Vec<(String, &str, f64, f64)> = by_item
         .into_iter()
         .map(|(sku, (qty, revenue))| {
             let name = items_by_sku
                 .get(sku.as_str())
                 .map(|i| i.name.as_str())
                 .unwrap_or("");
+            (sku, name, qty, revenue)
+        })
+        .collect();
+    item_rows.sort_by(|a, b| b.3.total_cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
+    let items: Vec<serde_json::Value> = item_rows
+        .into_iter()
+        .map(|(sku, name, qty, revenue)| {
             json!({
                 "sku": sku,
                 "name": name,
@@ -720,11 +730,6 @@ pub fn business_report(db: &Database) -> serde_json::Value {
             })
         })
         .collect();
-    items.sort_by(|a, b| {
-        let ra = a["revenue"].as_f64().unwrap_or(0.0);
-        let rb = b["revenue"].as_f64().unwrap_or(0.0);
-        rb.total_cmp(&ra)
-    });
 
     let levels = stock_levels(db);
     let mut total_on_hand = 0.0f64;

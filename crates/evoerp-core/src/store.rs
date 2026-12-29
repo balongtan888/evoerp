@@ -74,6 +74,20 @@ impl Store {
             let _ = fs::remove_file(&tmp);
             return Err(primary_err.into());
         }
+        // On Unix fsync the containing directory so the rename itself is
+        // durable after a crash. Best-effort: some filesystems reject fsync
+        // on directory handles.
+        #[cfg(unix)]
+        if let Some(dir) = self.path.parent() {
+            let dir = if dir.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                dir
+            };
+            if let Ok(handle) = File::open(dir) {
+                let _ = handle.sync_all();
+            }
+        }
         Ok(())
     }
 }

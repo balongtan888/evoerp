@@ -3,6 +3,12 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.5.0] - 2026-12-29
+
+### Changed
+- `business_report` 客户与物料排行改为先按类型化元组排序再序列化 JSON，避免比较器中反复索引 `serde_json::Value`。
+- `Store::save` 在 Unix 重命名成功后 best-effort fsync 父目录，提升崩溃后的重命名持久性。
+
 ## [0.4.0] - 2026-12-29
 
 ### Changed

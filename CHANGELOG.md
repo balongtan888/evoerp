@@ -3,6 +3,11 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.7.0] - 2026-12-29
+
+### Fixed
+- `create_sales_order` 不再把非法类型的行级 `unit_price` 静默降级为默认单价：非数字（如 `"not-a-number"`）返回明确的校验错误，显式 `null`/缺省仍使用物料默认价，数字字符串保持兼容；补充回归测试。
+
 ## [0.6.0] - 2026-12-29
 
 ### Fixed

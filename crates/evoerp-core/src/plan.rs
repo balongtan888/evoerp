@@ -331,7 +331,14 @@ pub fn execute_action(db: &mut Database, op: &str, args: &Value) -> Result<Value
                 let qty = line.get("qty").and_then(as_number).ok_or_else(|| {
                     EvoError::Validation(format!("lines[{i}]: missing numeric 'qty'"))
                 })?;
-                let unit_price = line.get("unit_price").and_then(as_number);
+                let unit_price = match line.get("unit_price") {
+                    None | Some(Value::Null) => None,
+                    Some(v) => Some(as_number(v).ok_or_else(|| {
+                        EvoError::Validation(format!(
+                            "lines[{i}]: 'unit_price' must be a number"
+                        ))
+                    })?),
+                };
                 lines.push((sku.to_string(), qty, unit_price));
             }
             let order = ops::create_sales_order(
@@ -545,5 +552,45 @@ mod tests {
         );
         assert!(order.is_err()); // customer missing -> still a clean validation error
         assert_eq!(db.items[0].unit_price, 3.5);
+    }
+
+    #[test]
+    fn invalid_line_unit_price_is_rejected_instead_of_defaulting() {
+        let mut db = Database::default();
+        execute_action(&mut db, "create_customer", &json!({"name": "Acme"})).unwrap();
+        execute_action(
+            &mut db,
+            "create_item",
+            &json!({"sku": "S1", "name": "S", "unit_price": 5.0}),
+        )
+        .unwrap();
+        let err = execute_action(
+            &mut db,
+            "create_sales_order",
+            &json!({
+                "customer": "Acme",
+                "lines": [{"sku": "S1", "qty": 2, "unit_price": "not-a-number"}]
+            }),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("unit_price"), "{err}");
+        assert!(db.sales_orders.is_empty());
+
+        // Explicit numeric strings still work, and null keeps the default price.
+        let order = execute_action(
+            &mut db,
+            "create_sales_order",
+            &json!({
+                "customer": "Acme",
+                "lines": [
+                    {"sku": "S1", "qty": 1, "unit_price": "7.5"},
+                    {"sku": "S1", "qty": 1, "unit_price": null}
+                ]
+            }),
+        )
+        .unwrap();
+        assert_eq!(order["lines"][0]["unit_price"], 7.5);
+        assert_eq!(order["lines"][1]["unit_price"], 5.0);
+        assert_eq!(order["total"], 12.5);
     }
 }

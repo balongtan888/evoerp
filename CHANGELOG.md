@@ -3,6 +3,11 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.9.0] - 2026-12-29
+
+### Fixed
+- 创建销售订单时校验行金额与订单总额的有限性：数量与单价乘积溢出、`round2` 舍入溢出或总额累加溢出均返回验证错误，不再产生 `Infinity` 金额并在 JSON 中退化为 `null`；新增溢出回归测试。
+
 ## [0.8.0] - 2026-12-29
 
 ### Fixed

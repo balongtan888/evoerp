@@ -396,8 +396,26 @@ pub fn create_sales_order(
                     item.sku
                 )));
             }
-            let amount = round2(qty * price);
+            let raw_amount = qty * price;
+            if !raw_amount.is_finite() {
+                return Err(EvoError::Validation(format!(
+                    "line amount for {} is not finite (qty * unit_price overflow)",
+                    item.sku
+                )));
+            }
+            let amount = round2(raw_amount);
+            if !amount.is_finite() {
+                return Err(EvoError::Validation(format!(
+                    "line amount for {} overflows while rounding",
+                    item.sku
+                )));
+            }
             total += amount;
+            if !total.is_finite() {
+                return Err(EvoError::Validation(
+                    "sales order total is not finite (amount overflow)".into(),
+                ));
+            }
             order_lines.push(OrderLine {
                 sku: item.sku.clone(),
                 qty: *qty,
@@ -868,6 +886,32 @@ mod tests {
         .unwrap();
         // outstanding 600 + 500 > credit limit 1000
         assert!(confirm_sales_order(&mut db, &o2.id).is_err());
+    }
+
+    #[test]
+    fn overflowing_line_amount_is_rejected() {
+        let mut db = seeded();
+        // Finite qty and price individually, but the product overflows f64.
+        let err = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[("SKU-001".to_string(), 1e308, Some(1e308))],
+            "",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("not finite"), "{err}");
+        assert!(db.sales_orders.is_empty());
+
+        // A large but finite product can still overflow inside round2(x) (x * 100).
+        let err = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[("SKU-001".to_string(), 1.0, Some(1e307))],
+            "",
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("overflows while rounding"), "{err}");
+        assert!(db.sales_orders.is_empty());
     }
 
     #[test]

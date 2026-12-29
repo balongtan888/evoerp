@@ -426,13 +426,19 @@ pub fn create_sales_order(
         (order_lines, total)
     };
 
+    let total = round2(total);
+    if !total.is_finite() {
+        return Err(EvoError::Validation(
+            "sales order total overflows while rounding".into(),
+        ));
+    }
     let id = db.alloc_sales_order_id();
     let order = SalesOrder {
         id,
         customer_id,
         status: OrderStatus::Draft,
         lines: order_lines,
-        total: round2(total),
+        total,
         notes: notes.trim().to_string(),
         created_at: now_rfc3339(),
         confirmed_at: None,
@@ -482,20 +488,36 @@ pub fn confirm_sales_order(db: &mut Database, id: &str) -> Result<SalesOrder> {
     // Credit check: a credit_limit of 0 means "not configured".
     let customer_id = order.customer_id.clone();
     let order_total = order.total;
-    if let Some(customer) = db.customers.iter().find(|c| c.id == customer_id) {
-        if customer.credit_limit > 0.0 {
-            let outstanding: f64 = db
-                .sales_orders
-                .iter()
-                .filter(|o| o.customer_id == customer_id && o.status == OrderStatus::Confirmed)
-                .map(|o| o.total)
-                .sum();
-            if outstanding + order_total > customer.credit_limit + EPS {
-                return Err(EvoError::Validation(format!(
-                    "credit limit exceeded for customer {}: limit {:.2}, outstanding {:.2}, order {:.2}",
-                    customer.name, customer.credit_limit, outstanding, order_total
-                )));
-            }
+    if !order_total.is_finite() || order_total < 0.0 {
+        return Err(EvoError::Validation(format!(
+            "order {} total must be a finite number >= 0 (got {order_total})",
+            order.id
+        )));
+    }
+    let Some(customer) = db.customers.iter().find(|c| c.id == customer_id) else {
+        return Err(EvoError::Validation(format!(
+            "order {} references missing customer '{customer_id}'",
+            order.id
+        )));
+    };
+    if customer.credit_limit > 0.0 {
+        let outstanding: f64 = db
+            .sales_orders
+            .iter()
+            .filter(|o| o.customer_id == customer_id && o.status == OrderStatus::Confirmed)
+            .map(|o| o.total)
+            .sum();
+        if !outstanding.is_finite() {
+            return Err(EvoError::Validation(format!(
+                "outstanding balance for customer {} is not finite",
+                customer.name
+            )));
+        }
+        if outstanding + order_total > customer.credit_limit + EPS {
+            return Err(EvoError::Validation(format!(
+                "credit limit exceeded for customer {}: limit {:.2}, outstanding {:.2}, order {:.2}",
+                customer.name, customer.credit_limit, outstanding, order_total
+            )));
         }
     }
 
@@ -961,8 +983,73 @@ mod tests {
             "",
         )
         .unwrap_err();
-        assert!(err.to_string().contains("overflows while rounding"), "{err}");
+        assert!(
+            err.to_string().contains("overflows while rounding"),
+            "{err}"
+        );
         assert!(db.sales_orders.is_empty());
+    }
+
+    #[test]
+    fn overflowing_order_total_during_rounding_is_rejected() {
+        let mut db = seeded();
+        // Each line survives round2(), and their sum is still finite, but
+        // rounding the order total multiplies it by 100 and overflows f64.
+        let err = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[
+                ("SKU-001".to_string(), 1.0, Some(1e306)),
+                ("SKU-002".to_string(), 1.0, Some(1e306)),
+            ],
+            "",
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("total overflows while rounding"),
+            "{err}"
+        );
+        assert!(db.sales_orders.is_empty());
+    }
+
+    #[test]
+    fn confirm_rejects_missing_customer_and_invalid_total() {
+        let mut db = seeded();
+        let mut dangling = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[("SKU-002".to_string(), 1.0, None)],
+            "",
+        )
+        .unwrap();
+        dangling.customer_id = "CUST-9999".into();
+        let idx = db
+            .sales_orders
+            .iter()
+            .position(|o| o.id == dangling.id)
+            .unwrap();
+        db.sales_orders[idx].customer_id = "CUST-9999".into();
+        let err = confirm_sales_order(&mut db, &dangling.id).unwrap_err();
+        assert!(err.to_string().contains("missing customer"), "{err}");
+        assert_eq!(db.sales_orders[idx].status, OrderStatus::Draft);
+
+        let mut bad_total = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[("SKU-002".to_string(), 1.0, None)],
+            "",
+        )
+        .unwrap();
+        let idx2 = db
+            .sales_orders
+            .iter()
+            .position(|o| o.id == bad_total.id)
+            .unwrap();
+        db.sales_orders[idx2].total = f64::NAN;
+        bad_total.total = f64::NAN;
+        let err = confirm_sales_order(&mut db, &bad_total.id).unwrap_err();
+        assert!(err.to_string().contains("total must be a finite"), "{err}");
+        assert_eq!(db.sales_orders[idx2].status, OrderStatus::Draft);
     }
 
     #[test]

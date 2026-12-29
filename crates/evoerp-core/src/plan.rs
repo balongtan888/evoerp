@@ -340,9 +340,7 @@ pub fn execute_action(db: &mut Database, op: &str, args: &Value) -> Result<Value
                 let unit_price = match line.get("unit_price") {
                     None | Some(Value::Null) => None,
                     Some(v) => Some(as_number(v).ok_or_else(|| {
-                        EvoError::Validation(format!(
-                            "lines[{i}]: 'unit_price' must be a number"
-                        ))
+                        EvoError::Validation(format!("lines[{i}]: 'unit_price' must be a number"))
                     })?),
                 };
                 lines.push((sku.to_string(), qty, unit_price));

@@ -106,9 +106,7 @@ fn create_temp_file(tmp: &Path, permissions: Option<&fs::Permissions>) -> std::i
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mode = permissions
-            .map(|p| p.mode() & 0o777)
-            .unwrap_or(0o600);
+        let mode = permissions.map(|p| p.mode() & 0o777).unwrap_or(0o600);
         fs::OpenOptions::new()
             .write(true)
             .create_new(true)

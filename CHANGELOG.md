@@ -3,6 +3,12 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.12.0] - 2026-12-29
+
+### Fixed
+- `create_sales_order` 对合计金额舍入后的结果做有限性校验，拒绝大额合法行汇总后在乘 100 舍入阶段溢出为无穷大的订单；新增溢出回归测试。
+- `confirm_sales_order` 在确认前校验订单总额有限与非负、引用客户存在且未结金额求和有限，避免缺失客户静默跳过信用检查或非法金额进入确认流程；新增回归测试。
+
 ## [0.11.0] - 2026-12-29
 
 ### Fixed

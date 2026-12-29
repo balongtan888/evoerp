@@ -201,6 +201,31 @@ pub fn now_rfc3339() -> String {
 }
 
 impl Database {
+    /// Raise ID counters to at least the highest numeric suffix already
+    /// present in the loaded rows. Imported or hand-edited databases may omit
+    /// `seq`; without this repair the next allocation would reuse an existing
+    /// ID and make lookups/updates hit the wrong record.
+    pub fn reconcile_seq(&mut self) {
+        fn max_suffix<'a>(ids: impl Iterator<Item = &'a str>, prefix: &str) -> u64 {
+            ids.filter_map(|id| id.strip_prefix(prefix))
+                .filter_map(|suffix| suffix.parse::<u64>().ok())
+                .max()
+                .unwrap_or(0)
+        }
+        let customer = max_suffix(self.customers.iter().map(|x| x.id.as_str()), "CUST-");
+        let supplier = max_suffix(self.suppliers.iter().map(|x| x.id.as_str()), "SUP-");
+        let item = max_suffix(self.items.iter().map(|x| x.id.as_str()), "ITEM-");
+        let warehouse = max_suffix(self.warehouses.iter().map(|x| x.id.as_str()), "WH-");
+        let stock_move = max_suffix(self.stock_moves.iter().map(|x| x.id.as_str()), "MOVE-");
+        let sales_order = max_suffix(self.sales_orders.iter().map(|x| x.id.as_str()), "SO-");
+        self.seq.customer = self.seq.customer.max(customer);
+        self.seq.supplier = self.seq.supplier.max(supplier);
+        self.seq.item = self.seq.item.max(item);
+        self.seq.warehouse = self.seq.warehouse.max(warehouse);
+        self.seq.stock_move = self.seq.stock_move.max(stock_move);
+        self.seq.sales_order = self.seq.sales_order.max(sales_order);
+    }
+
     pub fn alloc_customer_id(&mut self) -> String {
         self.seq.customer += 1;
         format!("CUST-{:04}", self.seq.customer)

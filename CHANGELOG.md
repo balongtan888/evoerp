@@ -3,6 +3,12 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.10.0] - 2026-12-29
+
+### Fixed
+- `Store::open` 载入后按已有实体 ID 的最大数字后缀上调 `seq` 计数，修复导入或手工编辑数据库缺少/偏小 `seq` 时新生成的 `CUST-*`、`ITEM-*`、`SO-*` 等 ID 与旧记录冲突的问题；新增序号修复回归测试。
+- `Store::save` 使用 `create_new` 创建临时文件避免跟随预置符号链接，Unix 下保留既有数据库权限位、新数据库默认 `0600`，并在写入失败时清理临时文件；新增权限回归测试。
+
 ## [0.9.0] - 2026-12-29
 
 ### Fixed

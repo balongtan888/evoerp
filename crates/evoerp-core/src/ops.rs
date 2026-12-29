@@ -44,7 +44,7 @@ pub fn create_customer(
             "credit_limit must be a finite number >= 0".into(),
         ));
     }
-    let id = db.alloc_customer_id();
+    let id = db.alloc_customer_id()?;
     let customer = Customer {
         id,
         name: name.to_string(),
@@ -69,7 +69,7 @@ pub fn create_supplier(
     if name.is_empty() {
         return Err(EvoError::Validation("supplier name is required".into()));
     }
-    let id = db.alloc_supplier_id();
+    let id = db.alloc_supplier_id()?;
     let supplier = Supplier {
         id,
         name: name.to_string(),
@@ -112,7 +112,7 @@ pub fn create_item(
             "reorder_point must be a finite number >= 0".into(),
         ));
     }
-    let id = db.alloc_item_id();
+    let id = db.alloc_item_id()?;
     let uom = if uom.trim().is_empty() {
         "pcs"
     } else {
@@ -141,7 +141,7 @@ pub fn create_warehouse(db: &mut Database, name: &str) -> Result<Warehouse> {
             "warehouse '{name}' already exists"
         )));
     }
-    let id = db.alloc_warehouse_id();
+    let id = db.alloc_warehouse_id()?;
     let warehouse = Warehouse {
         id,
         name: name.to_string(),
@@ -205,24 +205,24 @@ pub fn find_item<'a>(db: &'a Database, sku: &str) -> Result<&'a Item> {
 }
 
 /// The first warehouse is the default one; it is created on demand.
-pub fn default_warehouse(db: &mut Database) -> Warehouse {
+pub fn default_warehouse(db: &mut Database) -> Result<Warehouse> {
     if let Some(w) = db.warehouses.first() {
-        return w.clone();
+        return Ok(w.clone());
     }
-    let id = db.alloc_warehouse_id();
+    let id = db.alloc_warehouse_id()?;
     let warehouse = Warehouse {
         id,
         name: "主仓库".to_string(),
         created_at: now_rfc3339(),
     };
     db.warehouses.push(warehouse.clone());
-    warehouse
+    Ok(warehouse)
 }
 
 /// Resolve an optional warehouse reference; `None` means the default warehouse.
 pub fn resolve_warehouse(db: &mut Database, reference: Option<&str>) -> Result<Warehouse> {
     match reference.map(str::trim).filter(|r| !r.is_empty()) {
-        None => Ok(default_warehouse(db)),
+        None => default_warehouse(db),
         Some(r) => {
             if let Some(w) = db.warehouses.iter().find(|w| w.id.eq_ignore_ascii_case(r)) {
                 return Ok(w.clone());
@@ -272,7 +272,7 @@ pub fn stock_in(
             canonical_sku, wh.id
         )));
     }
-    let id = db.alloc_stock_move_id();
+    let id = db.alloc_stock_move_id()?;
     let mv = StockMove {
         id,
         sku: canonical_sku,
@@ -310,7 +310,7 @@ pub fn stock_out(
             available,
         });
     }
-    let id = db.alloc_stock_move_id();
+    let id = db.alloc_stock_move_id()?;
     let mv = StockMove {
         id,
         sku: canonical_sku,
@@ -445,7 +445,7 @@ pub fn create_sales_order(
             "sales order total overflows while rounding".into(),
         ));
     }
-    let id = db.alloc_sales_order_id();
+    let id = db.alloc_sales_order_id()?;
     let order = SalesOrder {
         id,
         customer_id,
@@ -594,7 +594,7 @@ pub fn fulfill_sales_order(db: &mut Database, id: &str) -> Result<SalesOrder> {
         }
     }
 
-    let wh = default_warehouse(db);
+    let wh = default_warehouse(db)?;
     let available_by_sku: HashMap<String, f64> = {
         let mut totals: HashMap<String, f64> = HashMap::new();
         for m in &db.stock_moves {
@@ -629,8 +629,13 @@ pub fn fulfill_sales_order(db: &mut Database, id: &str) -> Result<SalesOrder> {
         }
     }
 
-    for (sku, qty) in &need {
-        let move_id = db.alloc_stock_move_id();
+    // Reserve every move id before writing any stock move so an exhausted
+    // sequence cannot leave a half-fulfilled order with partial stock moves.
+    let mut move_ids = Vec::with_capacity(need.len());
+    for _ in &need {
+        move_ids.push(db.alloc_stock_move_id()?);
+    }
+    for ((sku, qty), move_id) in need.iter().zip(move_ids) {
         db.stock_moves.push(StockMove {
             id: move_id,
             sku: sku.clone(),
@@ -1099,8 +1104,8 @@ mod tests {
 
         // A legacy or corrupted ledger may already contain overflowing totals;
         // stock_out must not treat infinity as available stock.
-        let wh = default_warehouse(&mut db);
-        let corrupt_id = db.alloc_stock_move_id();
+        let wh = default_warehouse(&mut db).unwrap();
+        let corrupt_id = db.alloc_stock_move_id().unwrap();
         db.stock_moves.push(StockMove {
             id: corrupt_id,
             sku: "SKU-001".into(),
@@ -1138,8 +1143,8 @@ mod tests {
         // Existing overflowed stock must also block fulfillment.
         let mut stock_db = seeded();
         stock_in(&mut stock_db, "SKU-001", None, f64::MAX, "PO-1").unwrap();
-        let wh = default_warehouse(&mut stock_db);
-        let corrupt_id = stock_db.alloc_stock_move_id();
+        let wh = default_warehouse(&mut stock_db).unwrap();
+        let corrupt_id = stock_db.alloc_stock_move_id().unwrap();
         stock_db.stock_moves.push(StockMove {
             id: corrupt_id,
             sku: "SKU-001".into(),
@@ -1161,6 +1166,55 @@ mod tests {
         assert!(err.to_string().contains("is not finite"), "{err}");
         assert_eq!(stock_db.sales_orders[0].status, OrderStatus::Confirmed);
         assert_eq!(stock_db.stock_moves.len(), 2);
+    }
+
+    #[test]
+    fn exhausted_id_sequences_fail_without_corrupting_state() {
+        let mut db = seeded();
+        db.seq.customer = u64::MAX;
+        let customers = db.customers.len();
+        let err = create_customer(&mut db, "Overflow", "", "", "", 0.0).unwrap_err();
+        assert!(matches!(err, EvoError::Conflict(ref m) if m.contains("exhausted")), "{err:?}");
+        assert_eq!(db.customers.len(), customers);
+        assert_eq!(db.seq.customer, u64::MAX);
+
+        let mut db = seeded();
+        db.customers.push(Customer {
+            id: "CUST-18446744073709551615".into(),
+            name: "Imported".into(),
+            contact: String::new(),
+            email: String::new(),
+            phone: String::new(),
+            credit_limit: 0.0,
+            created_at: now_rfc3339(),
+        });
+        db.reconcile_seq();
+        assert_eq!(db.seq.customer, u64::MAX);
+        assert!(create_customer(&mut db, "AfterImport", "", "", "", 0.0).is_err());
+
+        let mut db = seeded();
+        stock_in(&mut db, "SKU-001", None, 5.0, "PO-1").unwrap();
+        stock_in(&mut db, "SKU-002", None, 5.0, "PO-2").unwrap();
+        let order = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[
+                ("SKU-001".to_string(), 1.0, None),
+                ("SKU-002".to_string(), 1.0, None),
+            ],
+            "",
+        )
+        .unwrap();
+        confirm_sales_order(&mut db, &order.id).unwrap();
+        let moves_before = db.stock_moves.len();
+        db.seq.stock_move = u64::MAX - 1;
+        let err = fulfill_sales_order(&mut db, &order.id).unwrap_err();
+        assert!(matches!(err, EvoError::Conflict(ref m) if m.contains("exhausted")), "{err:?}");
+        assert_eq!(db.stock_moves.len(), moves_before, "no partial stock move may be written");
+        assert_eq!(
+            db.sales_orders.iter().find(|o| o.id == order.id).unwrap().status,
+            OrderStatus::Confirmed
+        );
     }
 
     #[test]

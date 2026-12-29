@@ -26,9 +26,11 @@ enum RpcError {
 pub fn serve(data_path: &Path) -> Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
-    let mut out = stdout.lock();
+    serve_io(stdin.lock(), stdout.lock(), data_path)
+}
 
-    for line in stdin.lock().lines() {
+fn serve_io<R: BufRead, W: Write>(input: R, mut out: W, data_path: &Path) -> Result<()> {
+    for line in input.lines() {
         let line = line?;
         let line = line.trim();
         if line.is_empty() {
@@ -47,12 +49,14 @@ pub fn serve(data_path: &Path) -> Result<()> {
                 continue;
             }
         };
-        let id = request.get("id").cloned();
+        // Per JSON-RPC 2.0 a notification is a request that omits the `id`
+        // member entirely; an explicit `"id": null` is still a request and
+        // must receive a response (with `"id": null`).
+        let Some(id) = request.get("id").cloned() else {
+            continue;
+        };
         let method = request.get("method").and_then(Value::as_str).unwrap_or("");
         let params = request.get("params").cloned().unwrap_or(Value::Null);
-
-        // Notifications have no id and never get a response.
-        let Some(id) = id else { continue };
 
         let response = match dispatch(method, &params, data_path) {
             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
@@ -336,6 +340,25 @@ mod tests {
             "evoerp-mcp-{tag}-{}-{nanos}.json",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn jsonrpc_null_id_gets_a_response_while_notifications_stay_silent() {
+        let path = temp_path("null-id");
+        let _ = std::fs::remove_file(&path);
+        let input = concat!(
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}\n"
+        );
+        let mut out = Vec::new();
+        serve_io(std::io::Cursor::new(input.as_bytes()), &mut out, &path).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 1, "expected exactly one response: {text}");
+        let response: Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(response["id"], Value::Null);
+        assert_eq!(response["result"], json!({}));
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

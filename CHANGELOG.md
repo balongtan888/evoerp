@@ -3,6 +3,12 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.15.0] - 2026-12-30
+
+### Fixed
+- ID 分配器 `alloc_*_id` 改用 `checked_add` 并在 `u64::MAX` 耗尽时返回 `Conflict`，修复 debug 溢出 panic、release 回绕生成重复 ID；`fulfill_sales_order` 先预留全部出库单号再写入，耗尽时不产生半履约库存流水或重复 ID；`default_warehouse` 改为可失败返回；新增加固耗尽、导入最大后缀与部分出库原子性回归测试。
+- MCP 服务器把 stdin/stdout 处理抽为 `serve_io`；仅缺少 `id` 成员的请求按 JSON-RPC 通知静默处理，`"id": null` 请求正常返回带 `id: null` 的响应，不再被误当通知丢弃；新增回归测试。
+
 ## [0.14.0] - 2026-12-29
 
 ### Fixed

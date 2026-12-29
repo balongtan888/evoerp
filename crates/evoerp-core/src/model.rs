@@ -1,3 +1,4 @@
+use crate::error::{EvoError, Result};
 use serde::{Deserialize, Serialize};
 
 /// Version of the on-disk database document (`evoerp.json`).
@@ -226,33 +227,35 @@ impl Database {
         self.seq.sales_order = self.seq.sales_order.max(sales_order);
     }
 
-    pub fn alloc_customer_id(&mut self) -> String {
-        self.seq.customer += 1;
-        format!("CUST-{:04}", self.seq.customer)
+    fn next_id(counter: &mut u64, prefix: &str, width: usize) -> Result<String> {
+        let next = counter.checked_add(1).ok_or_else(|| {
+            EvoError::Conflict(format!("{prefix} id sequence exhausted at u64::MAX"))
+        })?;
+        *counter = next;
+        Ok(format!("{prefix}{next:0width$}"))
     }
 
-    pub fn alloc_supplier_id(&mut self) -> String {
-        self.seq.supplier += 1;
-        format!("SUP-{:04}", self.seq.supplier)
+    pub fn alloc_customer_id(&mut self) -> Result<String> {
+        Self::next_id(&mut self.seq.customer, "CUST-", 4)
     }
 
-    pub fn alloc_item_id(&mut self) -> String {
-        self.seq.item += 1;
-        format!("ITEM-{:04}", self.seq.item)
+    pub fn alloc_supplier_id(&mut self) -> Result<String> {
+        Self::next_id(&mut self.seq.supplier, "SUP-", 4)
     }
 
-    pub fn alloc_warehouse_id(&mut self) -> String {
-        self.seq.warehouse += 1;
-        format!("WH-{:04}", self.seq.warehouse)
+    pub fn alloc_item_id(&mut self) -> Result<String> {
+        Self::next_id(&mut self.seq.item, "ITEM-", 4)
     }
 
-    pub fn alloc_stock_move_id(&mut self) -> String {
-        self.seq.stock_move += 1;
-        format!("MOVE-{:05}", self.seq.stock_move)
+    pub fn alloc_warehouse_id(&mut self) -> Result<String> {
+        Self::next_id(&mut self.seq.warehouse, "WH-", 4)
     }
 
-    pub fn alloc_sales_order_id(&mut self) -> String {
-        self.seq.sales_order += 1;
-        format!("SO-{:04}", self.seq.sales_order)
+    pub fn alloc_stock_move_id(&mut self) -> Result<String> {
+        Self::next_id(&mut self.seq.stock_move, "MOVE-", 5)
+    }
+
+    pub fn alloc_sales_order_id(&mut self) -> Result<String> {
+        Self::next_id(&mut self.seq.sales_order, "SO-", 4)
     }
 }

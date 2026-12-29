@@ -215,8 +215,14 @@ fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
     }
 }
 
-fn opt_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(|v| v.as_str())
+fn opt_str<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s)),
+        Some(_) => Err(EvoError::Validation(format!(
+            "argument '{key}' must be a string"
+        ))),
+    }
 }
 
 fn opt_num(args: &Value, key: &str) -> Result<Option<f64>> {
@@ -259,9 +265,9 @@ pub fn execute_action(db: &mut Database, op: &str, args: &Value) -> Result<Value
             let customer = ops::create_customer(
                 db,
                 req_str(args, "name")?,
-                opt_str(args, "contact").unwrap_or(""),
-                opt_str(args, "email").unwrap_or(""),
-                opt_str(args, "phone").unwrap_or(""),
+                opt_str(args, "contact")?.unwrap_or(""),
+                opt_str(args, "email")?.unwrap_or(""),
+                opt_str(args, "phone")?.unwrap_or(""),
                 opt_num(args, "credit_limit")?.unwrap_or(0.0),
             )?;
             Ok(serde_json::to_value(customer)?)
@@ -270,9 +276,9 @@ pub fn execute_action(db: &mut Database, op: &str, args: &Value) -> Result<Value
             let supplier = ops::create_supplier(
                 db,
                 req_str(args, "name")?,
-                opt_str(args, "contact").unwrap_or(""),
-                opt_str(args, "email").unwrap_or(""),
-                opt_str(args, "phone").unwrap_or(""),
+                opt_str(args, "contact")?.unwrap_or(""),
+                opt_str(args, "email")?.unwrap_or(""),
+                opt_str(args, "phone")?.unwrap_or(""),
             )?;
             Ok(serde_json::to_value(supplier)?)
         }
@@ -281,7 +287,7 @@ pub fn execute_action(db: &mut Database, op: &str, args: &Value) -> Result<Value
                 db,
                 req_str(args, "sku")?,
                 req_str(args, "name")?,
-                opt_str(args, "uom").unwrap_or(""),
+                opt_str(args, "uom")?.unwrap_or(""),
                 opt_num(args, "unit_price")?.unwrap_or(0.0),
                 opt_num(args, "reorder_point")?.unwrap_or(0.0),
             )?;
@@ -295,9 +301,9 @@ pub fn execute_action(db: &mut Database, op: &str, args: &Value) -> Result<Value
             let mv = ops::stock_in(
                 db,
                 req_str(args, "sku")?,
-                opt_str(args, "warehouse"),
+                opt_str(args, "warehouse")?,
                 req_num(args, "qty")?,
-                opt_str(args, "reference").unwrap_or(""),
+                opt_str(args, "reference")?.unwrap_or(""),
             )?;
             Ok(serde_json::to_value(mv)?)
         }
@@ -305,9 +311,9 @@ pub fn execute_action(db: &mut Database, op: &str, args: &Value) -> Result<Value
             let mv = ops::stock_out(
                 db,
                 req_str(args, "sku")?,
-                opt_str(args, "warehouse"),
+                opt_str(args, "warehouse")?,
                 req_num(args, "qty")?,
-                opt_str(args, "reference").unwrap_or(""),
+                opt_str(args, "reference")?.unwrap_or(""),
             )?;
             Ok(serde_json::to_value(mv)?)
         }
@@ -345,7 +351,7 @@ pub fn execute_action(db: &mut Database, op: &str, args: &Value) -> Result<Value
                 db,
                 customer,
                 &lines,
-                opt_str(args, "notes").unwrap_or(""),
+                opt_str(args, "notes")?.unwrap_or(""),
             )?;
             Ok(serde_json::to_value(order)?)
         }
@@ -552,6 +558,38 @@ mod tests {
         );
         assert!(order.is_err()); // customer missing -> still a clean validation error
         assert_eq!(db.items[0].unit_price, 3.5);
+    }
+
+    #[test]
+    fn wrong_typed_optional_strings_are_rejected() {
+        let mut db = Database::default();
+        let err = execute_action(
+            &mut db,
+            "create_customer",
+            &json!({"name": "Acme", "email": 12345}),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("email"), "{err}");
+        assert!(err.to_string().contains("must be a string"), "{err}");
+        assert!(db.customers.is_empty());
+
+        let err = execute_action(
+            &mut db,
+            "create_item",
+            &json!({"sku": "S1", "name": "S", "uom": ["pcs"]}),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("uom"), "{err}");
+        assert!(db.items.is_empty());
+
+        // Absent and explicit null optional strings keep their defaults.
+        let customer = execute_action(
+            &mut db,
+            "create_customer",
+            &json!({"name": "Acme", "contact": null}),
+        )
+        .unwrap();
+        assert_eq!(customer["contact"], "");
     }
 
     #[test]

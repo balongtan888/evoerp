@@ -3,6 +3,11 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.8.0] - 2026-12-29
+
+### Fixed
+- 计划执行器可选字符串参数改为严格类型校验：`contact`、`email`、`phone`、`uom`、`warehouse`、`reference`、`notes` 等传入数字/数组等错误类型时返回 `argument '...' must be a string`，不再静默当作缺省值丢弃；显式 `null`/缺省保持默认；补充回归测试。
+
 ## [0.7.0] - 2026-12-29
 
 ### Fixed

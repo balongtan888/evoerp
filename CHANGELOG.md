@@ -3,6 +3,12 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.16.0] - 2026-12-30
+
+### Fixed
+- 销售报表 `business_report` 的物料索引改为大小写不敏感并保留首个物料，修复导入/手工编辑数据中仅大小写不同的订单行 SKU 查不到物料名称、以及库存估值因同一 SKU 大小写变体映射不稳定而取错单价的问题；新增导入重复 SKU 与大小写变体订单行回归测试。
+- 销售订单创建按大小写不敏感 SKU 解析默认单价时改为首个物料优先，与 `find_item`/库存查询保持一致，避免导入数据库中的大小写重复 SKU 让后一条记录覆盖价格；新增回归测试。
+
 ## [0.15.0] - 2026-12-30
 
 ### Fixed

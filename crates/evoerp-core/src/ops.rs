@@ -388,8 +388,15 @@ pub fn create_sales_order(
     let customer_id = resolve_customer(db, customer_ref)?.id.clone();
 
     let (order_lines, total) = {
-        let item_index: HashMap<String, &Item> =
-            db.items.iter().map(|i| (i.sku.to_lowercase(), i)).collect();
+        // Match `find_item`/stock lookups: the first item winning a
+        // case-insensitive SKU is canonical. Collecting into a HashMap let a
+        // later duplicate override it and silently use a different price.
+        let mut item_index: HashMap<String, &Item> = HashMap::new();
+        for item in &db.items {
+            item_index
+                .entry(item.sku.to_lowercase())
+                .or_insert(item);
+        }
         let mut order_lines = Vec::with_capacity(lines.len());
         let mut total = 0.0_f64;
         for (sku, qty, unit_price) in lines {
@@ -726,7 +733,16 @@ pub fn business_report(db: &Database) -> serde_json::Value {
         .iter()
         .map(|c| (c.id.as_str(), c.name.as_str()))
         .collect();
-    let items_by_sku: HashMap<&str, &Item> = db.items.iter().map(|i| (i.sku.as_str(), i)).collect();
+    // SKUs are case-insensitive everywhere else (lookup, stock, order
+    // creation). Index the report map the same way so imported or hand-edited
+    // orders whose line SKU differs only by case still resolve the item name
+    // and inventory value.
+    let mut items_by_sku: HashMap<String, &Item> = HashMap::new();
+    for item in &db.items {
+        items_by_sku
+            .entry(item.sku.to_lowercase())
+            .or_insert(item);
+    }
 
     // (name, orders, fulfilled_revenue, open_order_value)
     let mut by_customer: BTreeMap<String, (String, usize, f64, f64)> = BTreeMap::new();
@@ -800,7 +816,7 @@ pub fn business_report(db: &Database) -> serde_json::Value {
         .into_iter()
         .map(|(sku, (qty, revenue))| {
             let name = items_by_sku
-                .get(sku.as_str())
+                .get(&sku.to_lowercase())
                 .map(|i| i.name.as_str())
                 .unwrap_or("");
             (sku, name, qty, revenue)
@@ -825,7 +841,7 @@ pub fn business_report(db: &Database) -> serde_json::Value {
     let mut low_stock = Vec::new();
     for l in &levels {
         total_on_hand += l.on_hand;
-        if let Some(item) = items_by_sku.get(l.sku.as_str()) {
+        if let Some(item) = items_by_sku.get(&l.sku.to_lowercase()) {
             inventory_value += l.on_hand * item.unit_price;
         }
         if l.below_reorder_point {
@@ -1268,6 +1284,54 @@ mod tests {
         let s = business_summary(&db);
         assert_eq!(s["sales_orders"]["confirmed"], 1);
         assert_eq!(s["open_order_value"], 20.0);
+    }
+
+    #[test]
+    fn order_pricing_uses_first_case_insensitive_sku_like_lookup() {
+        let mut db = seeded();
+        // Simulate an imported database containing a duplicate SKU that
+        // differs only by case (normal creation rejects this).
+        let mut duplicate = db.items[0].clone();
+        duplicate.id = "ITEM-9999".into();
+        duplicate.sku = "sku-001".into();
+        duplicate.name = "伪造的重复物料".into();
+        duplicate.unit_price = 99.0;
+        db.items.push(duplicate);
+
+        assert_eq!(find_item(&db, "SKU-001").unwrap().unit_price, 2.5);
+        let order = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[("SKU-001".to_string(), 2.0, None)],
+            "",
+        )
+        .unwrap();
+        assert_eq!(order.lines[0].unit_price, 2.5);
+        assert_eq!(order.total, 5.0);
+    }
+
+    #[test]
+    fn business_report_resolves_case_variant_legacy_line_skus() {
+        let mut db = seeded();
+        stock_in(&mut db, "SKU-001", None, 8.0, "PO-1").unwrap();
+        let order = create_sales_order(
+            &mut db,
+            "CUST-0001",
+            &[("SKU-001".to_string(), 4.0, None)],
+            "",
+        )
+        .unwrap();
+        confirm_sales_order(&mut db, &order.id).unwrap();
+        fulfill_sales_order(&mut db, &order.id).unwrap();
+        // Simulate an imported/hand-edited database where the order line kept
+        // a different SKU casing than the item master row.
+        let idx = db.sales_orders.iter().position(|o| o.id == order.id).unwrap();
+        db.sales_orders[idx].lines[0].sku = "sku-001".to_string();
+
+        let report = business_report(&db);
+        assert_eq!(report["by_item"][0]["sku"], "sku-001");
+        assert_eq!(report["by_item"][0]["name"], "螺丝 M6");
+        assert_eq!(report["inventory"]["inventory_value"], 10.0);
     }
 
     #[test]

@@ -3,6 +3,12 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.17.0] - 2027-01-01
+
+### Fixed
+- LLM 计划解析改为用括号栈记录每个未闭合 `{`，遇到 `}` 时逐层尝试解析完整 `Plan`，修复说明文字中夹带未闭合 `{` 时后续合法计划被吞掉的问题；新增回归测试。
+- `LlmConfig::from_env` 统一去除 `EVOERP_LLM_BASE_URL`、`EVOERP_LLM_MODEL`、`EVOERP_LLM_API_KEY` 首尾空白，修复环境变量带空格时请求 URL/模型名非法的问题；新增回归测试。
+
 ## [0.16.0] - 2026-12-30
 
 ### Fixed

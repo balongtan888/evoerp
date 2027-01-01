@@ -26,10 +26,15 @@ impl LlmConfig {
     pub fn from_env() -> Option<Self> {
         let base_url = std::env::var("EVOERP_LLM_BASE_URL").ok()?;
         let model = std::env::var("EVOERP_LLM_MODEL").ok()?;
-        if base_url.trim().is_empty() || model.trim().is_empty() {
+        let base_url = base_url.trim().to_string();
+        let model = model.trim().to_string();
+        if base_url.is_empty() || model.is_empty() {
             return None;
         }
-        let api_key = std::env::var("EVOERP_LLM_API_KEY").unwrap_or_default();
+        let api_key = std::env::var("EVOERP_LLM_API_KEY")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         Some(Self {
             base_url,
             api_key,
@@ -138,8 +143,12 @@ pub fn plan_from_text(text: &str) -> Result<Plan> {
 /// after the plan, which the old first-`{`..last-`}` slice rejected.
 fn find_plan_object(text: &str) -> Option<Plan> {
     let bytes = text.as_bytes();
-    let mut depth = 0usize;
-    let mut start = None;
+    // Track every unmatched `{`, not just a single top-level one. Prose before
+    // the JSON can contain an unbalanced `{` (e.g. "note: {oops"), which used
+    // to keep the depth above zero and hide a perfectly valid plan after it.
+    // On each `}` try the innermost candidate first; the full plan is matched
+    // when its outermost brace closes.
+    let mut starts: Vec<usize> = Vec::new();
     let mut in_string = false;
     let mut escaped = false;
     for (i, &b) in bytes.iter().enumerate() {
@@ -155,19 +164,11 @@ fn find_plan_object(text: &str) -> Option<Plan> {
         }
         match b {
             b'"' => in_string = true,
-            b'{' => {
-                if depth == 0 {
-                    start = Some(i);
-                }
-                depth += 1;
-            }
-            b'}' if depth > 0 => {
-                depth -= 1;
-                if depth == 0 {
-                    if let Some(s) = start.take() {
-                        if let Ok(plan) = serde_json::from_str::<Plan>(&text[s..=i]) {
-                            return Some(plan);
-                        }
+            b'{' => starts.push(i),
+            b'}' => {
+                if let Some(s) = starts.pop() {
+                    if let Ok(plan) = serde_json::from_str::<Plan>(&text[s..=i]) {
+                        return Some(plan);
                     }
                 }
             }
@@ -195,6 +196,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn from_env_trims_whitespace_around_llm_settings() {
+        std::env::set_var("EVOERP_LLM_BASE_URL", "  https://llm.example/v1  ");
+        std::env::set_var("EVOERP_LLM_MODEL", "  test-model\t");
+        std::env::set_var("EVOERP_LLM_API_KEY", "  sk-test  ");
+        let cfg = LlmConfig::from_env().expect("config should be present");
+        assert_eq!(cfg.base_url, "https://llm.example/v1");
+        assert_eq!(cfg.model, "test-model");
+        assert_eq!(cfg.api_key, "sk-test");
+        std::env::remove_var("EVOERP_LLM_BASE_URL");
+        std::env::remove_var("EVOERP_LLM_MODEL");
+        std::env::remove_var("EVOERP_LLM_API_KEY");
+    }
+
+    #[test]
     fn parses_fenced_plan() {
         let text = "```json\n{\"title\":\"t\",\"actions\":[{\"op\":\"create_customer\",\"args\":{\"name\":\"A\"}}]}\n```";
         let plan = plan_from_text(text).unwrap();
@@ -213,6 +228,14 @@ mod tests {
     fn parses_plan_after_prose_braces_and_trailing_text() {
         let text = "Use `{}` for placeholders. Note: {not json}.\nPlan:\n{\"title\":\"t\",\"actions\":[{\"op\":\"create_customer\",\"args\":{\"name\":\"A {B}\"}}]} trailing } brace";
         let plan = plan_from_text(text).unwrap();
+        assert_eq!(plan.actions.len(), 1);
+        assert_eq!(plan.actions[0].args["name"], "A {B}");
+    }
+
+    #[test]
+    fn parses_plan_after_unbalanced_prose_brace() {
+        let text = "Note: {oops, this prose brace is never closed.\nPlan:\n{\"title\":\"t\",\"actions\":[{\"op\":\"create_customer\",\"args\":{\"name\":\"A {B}\"}}]}";
+        let plan = plan_from_text(text).expect("valid plan after unbalanced prose brace");
         assert_eq!(plan.actions.len(), 1);
         assert_eq!(plan.actions[0].args["name"], "A {B}");
     }

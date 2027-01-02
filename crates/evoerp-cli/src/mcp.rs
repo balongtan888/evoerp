@@ -165,9 +165,17 @@ fn call_tool(name: &str, args: &Value, data_path: &Path) -> Result<Value> {
             "count": store.db.customers.len(),
             "customers": store.db.customers
         })),
+        "list_suppliers" => Ok(json!({
+            "count": store.db.suppliers.len(),
+            "suppliers": store.db.suppliers
+        })),
         "list_items" => Ok(json!({
             "count": store.db.items.len(),
             "items": store.db.items
+        })),
+        "list_warehouses" => Ok(json!({
+            "count": store.db.warehouses.len(),
+            "warehouses": store.db.warehouses
         })),
         "list_stock" => {
             let mut levels = ops::stock_levels(&store.db);
@@ -274,7 +282,9 @@ fn tool_defs() -> Vec<Value> {
             empty_schema(),
         ),
         tool("list_customers", "List customers.", empty_schema()),
+        tool("list_suppliers", "List suppliers.", empty_schema()),
         tool("list_items", "List items (SKUs).", empty_schema()),
+        tool("list_warehouses", "List warehouses.", empty_schema()),
         tool(
             "list_stock",
             "Stock levels per item x warehouse (derived from stock moves).",
@@ -340,6 +350,28 @@ mod tests {
             "evoerp-mcp-{tag}-{}-{nanos}.json",
             std::process::id()
         ))
+    }
+
+    #[test]
+    fn mcp_exposes_supplier_and_warehouse_listing_tools() {
+        let defs = tool_defs();
+        for expected in ["list_suppliers", "list_warehouses"] {
+            assert!(
+                defs.iter().any(|t| t["name"] == expected),
+                "missing tool definition {expected}"
+            );
+        }
+        let path = temp_path("lists");
+        let _ = std::fs::remove_file(&path);
+        call_tool("create_supplier", &json!({"name": "Acme Supply", "contact": "Bob"}), &path).unwrap();
+        call_tool("create_warehouse", &json!({"name": "East"}), &path).unwrap();
+        let suppliers = call_tool("list_suppliers", &json!({}), &path).unwrap();
+        assert_eq!(suppliers["count"], 1);
+        assert_eq!(suppliers["suppliers"][0]["name"], "Acme Supply");
+        let warehouses = call_tool("list_warehouses", &json!({}), &path).unwrap();
+        assert_eq!(warehouses["count"], 1);
+        assert_eq!(warehouses["warehouses"][0]["name"], "East");
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

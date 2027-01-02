@@ -3,6 +3,11 @@
 All notable changes to EvoERP are recorded here. Format follows
 [Keep a Changelog](https://keepachangelog.com/); versioning is SemVer.
 
+## [0.18.0] - 2027-01-02
+
+### Added
+- MCP 新增只读工具 `list_suppliers`（返回 `count` 与 `suppliers`）和 `list_warehouses`（返回 `count` 与 `warehouses`），同步登记到 `tool_defs()`，便于外部代理直接盘点供应商与仓库；新增 MCP 回归测试。
+
 ## [0.17.0] - 2027-01-01
 
 ### Fixed
